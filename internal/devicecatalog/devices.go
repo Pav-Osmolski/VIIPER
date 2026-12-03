@@ -6,6 +6,7 @@ package devicecatalog
 
 import (
 	_ "github.com/Alia5/VIIPER/device/dualsense"
+	_ "github.com/Alia5/VIIPER/device/dualshock3"
 	_ "github.com/Alia5/VIIPER/device/dualshock4"
 	_ "github.com/Alia5/VIIPER/device/genericjoystick"
 	_ "github.com/Alia5/VIIPER/device/keyboard"

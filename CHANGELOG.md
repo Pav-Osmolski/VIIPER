@@ -6,6 +6,10 @@ upstream asset is republished here. For DS4Windows, use its bundled backend.
 
 ## Unreleased
 
+## [0.1.22](https://github.com/Pav-Osmolski/VIIPER/releases/tag/v0.1.22) - 2026-12-03
+
+- Add virtual DualShock 3 output over USB/IP, with native pressure values for 12 buttons, motion reports, rumble and player LEDs. Thanks to [@eVenent](https://github.com/eVenent) for the request and pressure mapping examples in [DS4Windows #168](https://github.com/Pav-Osmolski/DS4Windows/issues/168).
+
 ## [0.1.21](https://github.com/Pav-Osmolski/VIIPER/releases/tag/v0.1.21) - 2026-11-28
 
 - Preserve short DualShock 4 button and D-pad presses in order through USB input reads, while using the latest sample for unchanged controls. Clear pending transitions when their controller stream ends. Thanks to [@helloeaw](https://github.com/helloeaw) for the macro report in [DS4Windows #152](https://github.com/Pav-Osmolski/DS4Windows/issues/152).
