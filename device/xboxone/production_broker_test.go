@@ -179,7 +179,7 @@ func TestProductionFeedbackBridgeCommitsOnlyAfterExactConsumerAck(t *testing.T) 
 		t.Fatalf("executor completed before consumer ACK: %v", err)
 	default:
 	}
-	if err := lease.acknowledgeFeedback(1, true); err != nil {
+	if err := lease.acknowledgeFeedback(1, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := <-executeDone; err != nil {

@@ -2,6 +2,7 @@ package xboxone
 
 import (
 	"errors"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -79,9 +80,12 @@ type controllerPersonaFeedbackStreamBridge struct {
 }
 
 type controllerPersonaFeedbackDelivery struct {
-	wire     ControllerPersonaCanonicalFeedbackWireV1
-	revision uint64
-	result   chan error
+	wire        ControllerPersonaCanonicalFeedbackWireV1
+	revision    uint64
+	result      chan error
+	publishedUS uint64
+	sequence    uint64
+	started     time.Time
 }
 
 type controllerPersonaBrokerStreamLease struct {
@@ -117,6 +121,7 @@ func (bridge *controllerPersonaFeedbackStreamBridge) PublishControllerFeedback(
 	bridge.revision++
 	delivery := &controllerPersonaFeedbackDelivery{
 		wire: wire, revision: bridge.revision, result: make(chan error, 1),
+		publishedUS: frame.TimestampMicroseconds, sequence: frame.Sequence, started: time.Now(),
 	}
 	bridge.pending = delivery
 	bridge.mu.Unlock()
@@ -219,7 +224,9 @@ func (bridge *controllerPersonaFeedbackStreamBridge) acknowledge(
 	token uint64,
 	revision uint64,
 	accepted bool,
+	logger *slog.Logger,
 ) error {
+	received := time.Now()
 	if bridge == nil || token == 0 || revision == 0 {
 		return ErrProductionBrokerUnavailable
 	}
@@ -232,12 +239,23 @@ func (bridge *controllerPersonaFeedbackStreamBridge) acknowledge(
 	pending := bridge.pending
 	bridge.pending = nil
 	bridge.mu.Unlock()
+	result := ErrProductionBrokerFeedbackRejected
 	if accepted {
-		pending.result <- nil
-		return nil
+		result = nil
 	}
-	pending.result <- ErrProductionBrokerFeedbackRejected
-	return ErrProductionBrokerFeedbackRejected
+	var receivedUS uint64
+	var timed bool
+	if logger != nil && (!accepted || received.Sub(pending.started) >= 50*time.Millisecond) {
+		receivedUS, timed = controllerfeedback.HostMonotonicMicroseconds()
+	}
+	pending.result <- result
+	if timed {
+		logger.Info("Xbox One feedback acknowledgement",
+			"correlation", revision, "sequence", pending.sequence,
+			"publishedUs", pending.publishedUS, "ackReceivedUs", receivedUS,
+			"accepted", accepted)
+	}
+	return result
 }
 
 func (device *AuthorizedDormantRetainedUSBDevice) acquireBrokerStream() (
@@ -339,12 +357,13 @@ func (lease controllerPersonaBrokerStreamLease) publishInput(
 func (lease controllerPersonaBrokerStreamLease) acknowledgeFeedback(
 	revision uint64,
 	accepted bool,
+	logger *slog.Logger,
 ) error {
 	if lease.device == nil || lease.device.feedbackBridge == nil {
 		return ErrProductionBrokerUnavailable
 	}
 	return lease.device.feedbackBridge.acknowledge(
-		lease.token, revision, accepted)
+		lease.token, revision, accepted, logger)
 }
 
 // ProductionBrokerConsumerReady is a cold-path activation predicate used by
