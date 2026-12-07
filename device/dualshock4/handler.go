@@ -176,15 +176,15 @@ func (h *handler) StreamHandler() api.StreamHandlerFunc {
 				writer.Stop()
 			}()
 		} else {
+			enqueueFeedback, stopFeedback := device.NewFeedbackWriter(conn)
+			defer stopFeedback()
 			ds4.SetOutputCallback(func(feedback OutputState) {
 				data, err := feedback.MarshalBinary()
 				if err != nil {
 					logger.Error("failed to marshal feedback", "error", err)
 					return
 				}
-				if _, err := conn.Write(data); err != nil {
-					logger.Error("failed to send feedback", "error", err)
-				}
+				enqueueFeedback(data)
 			})
 			defer ds4.SetOutputCallback(nil)
 		}

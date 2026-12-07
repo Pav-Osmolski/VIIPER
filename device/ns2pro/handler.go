@@ -114,15 +114,15 @@ func (h *handler) StreamHandler() api.StreamHandlerFunc {
 		ownsStream = true
 		defer ns2.releaseInputProducer()
 
+		enqueueFeedback, stopFeedback := device.NewFeedbackWriter(conn)
+		defer stopFeedback()
 		clearOutputCallback := ns2.SetOutputCallback(func(feedback OutputState) {
 			data, err := feedback.MarshalBinary()
 			if err != nil {
 				logger.Error("failed to marshal ns2pro feedback", "error", err)
 				return
 			}
-			if _, err := conn.Write(data); err != nil {
-				logger.Error("failed to send ns2pro feedback", "error", err)
-			}
+			enqueueFeedback(data)
 		})
 		defer clearOutputCallback()
 

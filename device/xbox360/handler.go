@@ -36,15 +36,15 @@ func (h *handler) StreamHandler() api.StreamHandlerFunc {
 		}
 		defer xdev.releaseInputProducer()
 
+		enqueueFeedback, stopFeedback := device.NewFeedbackWriter(conn)
+		defer stopFeedback()
 		xdev.SetRumbleCallback(func(rumble XRumbleState) {
 			data, err := rumble.MarshalBinary()
 			if err != nil {
 				logger.Error("failed to marshal rumble", "error", err)
 				return
 			}
-			if _, err := conn.Write(data); err != nil {
-				logger.Error("failed to send rumble", "error", err)
-			}
+			enqueueFeedback(data)
 		})
 		defer xdev.SetRumbleCallback(nil)
 

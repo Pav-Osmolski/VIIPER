@@ -19,7 +19,7 @@ import (
 func ProductionStreamHandler(
 	conn net.Conn,
 	devPtr *usb.Device,
-	_ *slog.Logger,
+	logger *slog.Logger,
 ) error {
 	if conn == nil {
 		return ErrProductionBrokerUnavailable
@@ -79,7 +79,7 @@ func ProductionStreamHandler(
 	}()
 
 	readErr := readProductionBrokerStream(
-		conn, reader, writer, lease, readScratch[:])
+		conn, reader, writer, lease, readScratch[:], logger)
 	stopWriter()
 	_ = conn.Close()
 	writeErr := <-writerDone
@@ -112,6 +112,7 @@ func readProductionBrokerStream(
 	writer *productionBrokerFrameWriter,
 	lease controllerPersonaBrokerStreamLease,
 	payloadScratch []byte,
+	logger *slog.Logger,
 ) error {
 	var inputFault error
 	for {
@@ -155,7 +156,7 @@ func readProductionBrokerStream(
 				return errProductionBrokerWire
 			}
 			if err := lease.acknowledgeFeedback(
-				frame.correlation, accepted); err != nil {
+				frame.correlation, accepted, logger); err != nil {
 				return fmt.Errorf(
 					"acknowledge canonical Xbox feedback: %w", err)
 			}
