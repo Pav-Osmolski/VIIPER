@@ -1755,11 +1755,13 @@ Use a Python virtual environment with <code>mkdocs-material</code> and <code>mik
 build warnings and check new navigation targets. <code>docs/</code> holds the maintained
 pages; <code>mkdocs.yml</code> controls navigation. Repository-level licenses, source tools
 and CHANGELOG.md are linked on GitHub where appropriate.</p>
-<p>The Deploy Documentation workflow uses <code>mike</code> to deploy the <code>latest</code> alias
-from <code>main</code> and the <code>stable</code> alias from stable version tags. The default site
-opens <code>stable</code>. The workflow stages the standalone Windows install script in
-the published site and generates per-version commit lists. Curated release
-notes are kept separately in <a href="https://github.com/Pav-Osmolski/VIIPER/blob/main/CHANGELOG.md">CHANGELOG.md</a>.
+<p>The Deploy Documentation workflow builds the <code>latest</code> alias from <code>main</code> and
+the <code>stable</code> alias from stable version tags. The <a href="https://pav-osmolski.github.io/VIIPER/">site home</a>
+opens <code>stable</code>. GitHub Actions publishes the full version archive from <code>gh-pages</code>
+and refreshes <a href="https://pav-osmolski.github.io/VIIPER/latest/">the latest docs</a>
+when a documentation change lands on <code>main</code>.</p>
+<p>The site includes the standalone Windows install script and per-version commit
+lists. Curated release notes live in <a href="https://github.com/Pav-Osmolski/VIIPER/blob/main/CHANGELOG.md">CHANGELOG.md</a>.
 Preview and review documentation changes locally before merging.</p>
 
 
