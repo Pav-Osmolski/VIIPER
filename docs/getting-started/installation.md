@@ -5,7 +5,7 @@
 ## DS4Windows on Windows x64
 
 Use [Pav-Osmolski/DS4Windows Releases](https://github.com/Pav-Osmolski/DS4Windows/releases)
-and follow [the app setup guide](https://github.com/Pav-Osmolski/DS4Windows/blob/main/docs/getting-started.md).
+and follow [the app setup guide](https://pav-osmolski.github.io/DS4Windows/docs/getting-started/).
 The Setup EXE includes the matching backend and driver; portable users extract
 the whole package and retain its backend files. Use **Settings > Components > Install / Repair
 VIIPER** when requested. Restart Windows if setup asks.
@@ -15,11 +15,10 @@ their backend beside DS4Windows. The app verifies the expected executable,
 USB/IP files, ABI and API readiness. Avoid a separate standalone service that
 competes with this ownership.
 
-VIIPER **0.1.10** / DS4Windows **5.0.15** pin usbip-win2 **0.9.8.1 x64**.
-Until that package is released, existing DS4Windows builds retain their original
-dependency pin. Do not replace it with another
-userspace/driver version. See [USB/IP](usbip.md) for the prerequisite details
-and [startup diagnostics](../startup-diagnostics.md) for failed checks.
+DS4Windows has pinned usbip-win2 **0.9.8.1 x64** since **5.0.15** with VIIPER
+**0.1.10**. Use the driver and backend shipped with the DS4Windows release you
+installed. See [USB/IP](usbip.md) for the prerequisites and [startup diagnostics](../startup-diagnostics.md)
+for failed checks.
 The app's unsigned release status is documented on its release page; driver
 signing and app signing are separate properties.
 
@@ -44,8 +43,8 @@ on the distribution. Run the server using [CLI configuration](../cli/configurati
 
 ## Building from source
 
-Use the Go version required by `go.mod` (currently **1.26.2** or a compatible
-newer toolchain), and optionally `just`:
+Use the Go toolchain specified in `go.mod` (currently **1.27.2**) and install
+`just` to run the build recipe:
 
 ```powershell
 git clone https://github.com/Pav-Osmolski/VIIPER.git

@@ -1,5 +1,10 @@
 # Local startup diagnostics
 
+In DS4Windows, open **Settings → Updates & tools → Controller/Driver Setup**
+to see both VIIPER and USB/IP status. Use **Refresh** to repeat the checks
+or **Open log** to inspect the available setup log. For failed authentication,
+follow the app’s [VIIPER error 401 guide](https://pav-osmolski.github.io/DS4Windows/docs/troubleshooting/#viiper-rejects-the-authentication-key-with-error-401).
+
 VIIPER checks the required USB/IP installation and its live driver ABI before
 opening the USB/IP and authenticated API listeners. These checks remain required;
 a failed or timed-out driver check is not permission to expose virtual devices.

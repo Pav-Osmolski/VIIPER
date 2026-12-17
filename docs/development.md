@@ -2,8 +2,7 @@
 
 [Documentation index](index.md) · [Installation](getting-started/installation.md)
 
-Use the Go toolchain required by `go.mod` (currently 1.26.2 or a compatible newer
-version). `just` provides the repository's build recipes. From the repository root:
+Use the Go toolchain specified in `go.mod` (currently 1.27.2). `just` provides the repository's build recipes. From the repository root:
 
 ```powershell
 go test ./...
