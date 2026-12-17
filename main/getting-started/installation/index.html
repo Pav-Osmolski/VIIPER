@@ -23,7 +23,7 @@
       
       
       <link rel="icon" href="../../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -55,7 +55,7 @@
     
       <link rel="stylesheet" href="../../stylesheets/extra.css">
     
-    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -1361,6 +1361,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../devices/dualshock3/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    DualShock 3 Controller
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../devices/dualshock4/" class="md-nav__link">
         
   
@@ -1425,6 +1453,34 @@
     
   
     Switch 2 Pro Controller
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../devices/ns2gamecube/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    GameCube Controller for Switch 2
   
 
     
@@ -1821,7 +1877,7 @@
 <p><a href="../../">Documentation index</a> · <a href="../usbip/">USB/IP prerequisites</a></p>
 <h2 id="ds4windows-on-windows-x64">DS4Windows on Windows x64</h2>
 <p>Use <a href="https://github.com/Pav-Osmolski/DS4Windows/releases">Pav-Osmolski/DS4Windows Releases</a>
-and follow <a href="https://github.com/Pav-Osmolski/DS4Windows/blob/main/docs/getting-started.md">the app setup guide</a>.
+and follow <a href="https://pav-osmolski.github.io/DS4Windows/docs/getting-started/">the app setup guide</a>.
 The Setup EXE includes the matching backend and driver; portable users extract
 the whole package and retain its backend files. Use <strong>Settings &gt; Components &gt; Install / Repair
 VIIPER</strong> when requested. Restart Windows if setup asks.</p>
@@ -1829,11 +1885,10 @@ VIIPER</strong> when requested. Restart Windows if setup asks.</p>
 their backend beside DS4Windows. The app verifies the expected executable,
 USB/IP files, ABI and API readiness. Avoid a separate standalone service that
 competes with this ownership.</p>
-<p>VIIPER <strong>0.1.10</strong> / DS4Windows <strong>5.0.15</strong> pin usbip-win2 <strong>0.9.8.1 x64</strong>.
-Until that package is released, existing DS4Windows builds retain their original
-dependency pin. Do not replace it with another
-userspace/driver version. See <a href="../usbip/">USB/IP</a> for the prerequisite details
-and <a href="../../startup-diagnostics/">startup diagnostics</a> for failed checks.
+<p>DS4Windows has pinned usbip-win2 <strong>0.9.8.1 x64</strong> since <strong>5.0.15</strong> with VIIPER
+<strong>0.1.10</strong>. Use the driver and backend shipped with the DS4Windows release you
+installed. See <a href="../usbip/">USB/IP</a> for the prerequisites and <a href="../../startup-diagnostics/">startup diagnostics</a>
+for failed checks.
 The app's unsigned release status is documented on its release page; driver
 signing and app signing are separate properties.</p>
 <h2 id="standalone-development">Standalone development</h2>
@@ -1852,8 +1907,8 @@ download-and-execute instructions for that file are obsolete.</p>
 See <a href="../usbip/">USB/IP</a>; package names, permissions and kernel availability depend
 on the distribution. Run the server using <a href="../../cli/configuration/">CLI configuration</a>.</p>
 <h2 id="building-from-source">Building from source</h2>
-<p>Use the Go version required by <code>go.mod</code> (currently <strong>1.26.2</strong> or a compatible
-newer toolchain), and optionally <code>just</code>:</p>
+<p>Use the Go toolchain specified in <code>go.mod</code> (currently <strong>1.27.2</strong>) and install
+<code>just</code> to run the build recipe:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="n">git</span> <span class="n">clone</span> <span class="n">https</span><span class="p">://</span><span class="n">github</span><span class="p">.</span><span class="n">com</span><span class="p">/</span><span class="n">Pav-Osmolski</span><span class="p">/</span><span class="n">VIIPER</span><span class="p">.</span><span class="n">git</span>
 <a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="nb">cd </span><span class="n">VIIPER</span>
 <a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="n">just</span> <span class="n">build</span> <span class="n">Release</span>
