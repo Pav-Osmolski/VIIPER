@@ -80,9 +80,11 @@ nav:
 - Devices:
   - Overview: devices/overview.md
   - Xbox 360 Controller: devices/xbox360.md
+  - DualShock 3 Controller: devices/dualshock3.md
   - DualShock 4 Controller: devices/dualshock4.md
   - DualSense Controller: devices/dualsense.md
   - Switch 2 Pro Controller: devices/ns2pro.md
+  - GameCube Controller for Switch 2: devices/ns2gamecube.md
   - Generic Joystick: devices/genericjoystick.md
   - Keyboard: devices/keyboard.md
   - Mouse: devices/mouse.md

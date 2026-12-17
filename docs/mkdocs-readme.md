@@ -14,7 +14,7 @@ python -m venv .venv
 Open the local address printed by MkDocs. On Linux, use `.venv/bin/python`.
 
 ```powershell
-.\.venv\Scripts\python -m mkdocs build
+.\.venv\Scripts\python -m mkdocs build --strict
 ```
 
 The generated site is written to `site/`; do not commit it as source. Review
@@ -22,7 +22,9 @@ build warnings and check new navigation targets. `docs/` holds the maintained
 pages; `mkdocs.yml` controls navigation. Repository-level licenses, source tools
 and CHANGELOG.md are linked on GitHub where appropriate.
 
-The Deploy Documentation workflow publishes versioned main/tag pages using
-`mike`. It also generates commit changelogs for those versions. Those generated
-commit lists are distinct from the curated release history in CHANGELOG.md.
-Do not run a manual deployment as part of an ordinary documentation edit.
+The Deploy Documentation workflow uses `mike` to deploy the `latest` alias
+from `main` and the `stable` alias from stable version tags. The default site
+opens `stable`. The workflow stages the standalone Windows install script in
+the published site and generates per-version commit lists. Curated release
+notes are kept separately in [CHANGELOG.md](https://github.com/Pav-Osmolski/VIIPER/blob/main/CHANGELOG.md).
+Preview and review documentation changes locally before merging.

@@ -20,12 +20,14 @@ include their matching backend; extract the complete archive. Use
 **Settings > Components > Install / Repair VIIPER** if the app requests repair, and restart
 Windows when setup asks. Do not independently substitute another backend or driver.
 
-Windows controller releases require Windows 10 or 11 x64. The current fork's
-DS4Windows builds are unsigned; consult their release notes for signing status.
+Windows 11 x64 is recommended for DS4Windows. Users have confirmed that it also
+runs on Windows 10 Home and Pro 22H2. Consult the app release notes for signing
+status. [Windows and .NET compatibility](https://pav-osmolski.github.io/DS4Windows/docs/development/#net-10-compatibility)
 
 ## Features
 
-- Virtual Xbox 360, Xbox One/Series, DualShock 4, DualSense/Edge and Switch 2 Pro controller paths.
+- Virtual Xbox 360, Xbox One/Series, DualShock 3, DualShock 4, DualSense/Edge,
+  Switch 2 Pro and Nintendo GameCube Controller for Switch 2. [Device protocols](docs/devices/overview.md)
 - Native controller feedback, adaptive triggers, audio and microphone transport
   where supported by the device, matching feeder and physical connection.
 - Input-only **Generic Joystick** for DirectInput and WinMM, with six axes,

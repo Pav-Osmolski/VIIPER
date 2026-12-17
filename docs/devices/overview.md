@@ -7,6 +7,7 @@ behaviour. Use the matching server/client contract; do not treat one device's
 binary input as interchangeable with another's.
 
 - [Xbox 360](xbox360.md)
+- [DualShock 3](dualshock3.md)
 - [DualShock 4](dualshock4.md)
 - [DualSense and DualSense Edge](dualsense.md)
 - [Switch 2 Pro](ns2pro.md)

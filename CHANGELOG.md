@@ -6,6 +6,11 @@ upstream asset is republished here. For DS4Windows, use its bundled backend.
 
 ## Unreleased
 
+## [0.1.23](https://github.com/Pav-Osmolski/VIIPER/releases/tag/v0.1.23) - 2026-12-07
+
+- Keep virtual controller input moving when a client stalls while reading feedback. Legacy DualShock 4, Xbox 360, Switch 2 Pro and the Nintendo GameCube Controller for Switch 2 use a bounded, ordered feedback writer. A full queue or timed-out write closes the stalled stream so normal recovery can run.
+- Log late or rejected Xbox One/Series rumble acknowledgements. Add automated coverage for input progress while virtual controller clients leave feedback unread. [PR #17](https://github.com/Pav-Osmolski/VIIPER/pull/17)
+
 ## [0.1.22](https://github.com/Pav-Osmolski/VIIPER/releases/tag/v0.1.22) - 2026-12-03
 
 - Add virtual DualShock 3 output over USB/IP, with native pressure values for 12 buttons, motion reports, rumble and player LEDs. Thanks to [@eVenent](https://github.com/eVenent) for the request and pressure mapping examples in [DS4Windows #168](https://github.com/Pav-Osmolski/DS4Windows/issues/168).
