@@ -6,21 +6,24 @@ on:
             - main
         tags:
             - "v*.*.*"
+    workflow_dispatch:
 
 permissions:
-    contents: write
+    contents: read
 
-# Main and release-tag pushes commonly target the same commit and therefore
-# start together. Both jobs publish to the single gh-pages branch, so they must
-# acquire the same deployment lane before mike fetches and pushes that branch.
+# Main and release-tag runs share the same versioned archive and Pages site.
+# Serialize the build and deployment so a run publishes its own archive.
 concurrency:
     group: viiper-gh-pages
     cancel-in-progress: false
 
 jobs:
     deploy-docs:
-        name: Deploy Documentation
+        name: Build versioned documentation
+        if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
         runs-on: ubuntu-latest
+        permissions:
+            contents: write
         steps:
             - name: Checkout code
               uses: actions/checkout@v6
@@ -80,10 +83,10 @@ jobs:
                     echo "- [Version $VERSION](../../$VERSION/changelog/$VERSION/)" >> docs/changelog/index.md
                   done
 
-            - name: Deploy main version (main)
+            - name: Build main version
               if: github.ref == 'refs/heads/main'
               run: |
-                  mike deploy --push --update-aliases main latest
+                  mike deploy --update-aliases --alias-type=redirect main latest
 
             - name: Generate changelog for tagged version
               if: startsWith(github.ref, 'refs/tags/')
@@ -111,7 +114,7 @@ jobs:
                     echo "- [Version $VER](../../$VER/changelog/$VER/)" >> docs/changelog/index.md
                   done
 
-            - name: Deploy tagged version
+            - name: Build tagged version
               if: startsWith(github.ref, 'refs/tags/')
               run: |
                   TAG_NAME=${GITHUB_REF#refs/tags/}
@@ -120,9 +123,50 @@ jobs:
                   # Check if this is a pre-release (contains -, alpha, beta, rc)
                   if [[ "$VERSION" =~ - ]]; then
                     echo "Deploying pre-release version: $VERSION"
-                    mike deploy --push "$VERSION"
+                    mike deploy --alias-type=redirect "$VERSION"
                   else
                     echo "Deploying stable version: $VERSION"
-                    mike deploy --push --update-aliases "$VERSION" stable
-                    mike set-default --push stable
+                    mike deploy --update-aliases --alias-type=redirect "$VERSION" stable
+                    mike set-default stable
                   fi
+
+            - name: Prepare Pages artifact
+              shell: bash
+              run: |
+                  # Migrate aliases from older builds, including the alias this run did not rebuild.
+                  for alias in latest stable; do
+                    if [[ "$(git ls-tree gh-pages -- "$alias")" == 120000\ * ]]; then
+                      version="$(git show "gh-pages:$alias")"
+                      mike delete "$alias"
+                      mike alias --alias-type=redirect "$version" "$alias"
+                    fi
+                  done
+
+                  site="$RUNNER_TEMP/viiper-pages"
+                  mkdir -p "$site"
+                  git archive gh-pages | tar -xf - -C "$site"
+                  if [[ -n "$(find "$site" -type l -print -quit)" ]]; then
+                    echo "::error::The Pages artifact contains a symbolic link."
+                    exit 1
+                  fi
+                  git push origin gh-pages
+
+            - name: Upload versioned site
+              uses: actions/upload-pages-artifact@v5
+              with:
+                  path: ${{ runner.temp }}/viiper-pages
+
+    publish-pages:
+        name: Publish documentation to GitHub Pages
+        needs: deploy-docs
+        runs-on: ubuntu-latest
+        permissions:
+            pages: write
+            id-token: write
+        environment:
+            name: github-pages
+            url: ${{ steps.deployment.outputs.page_url }}
+        steps:
+            - name: Deploy Pages artifact
+              id: deployment
+              uses: actions/deploy-pages@v5

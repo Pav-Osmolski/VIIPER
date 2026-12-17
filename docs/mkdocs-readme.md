@@ -22,9 +22,12 @@ build warnings and check new navigation targets. `docs/` holds the maintained
 pages; `mkdocs.yml` controls navigation. Repository-level licenses, source tools
 and CHANGELOG.md are linked on GitHub where appropriate.
 
-The Deploy Documentation workflow uses `mike` to deploy the `latest` alias
-from `main` and the `stable` alias from stable version tags. The default site
-opens `stable`. The workflow stages the standalone Windows install script in
-the published site and generates per-version commit lists. Curated release
-notes are kept separately in [CHANGELOG.md](https://github.com/Pav-Osmolski/VIIPER/blob/main/CHANGELOG.md).
+The Deploy Documentation workflow builds the `latest` alias from `main` and
+the `stable` alias from stable version tags. The [site home](https://pav-osmolski.github.io/VIIPER/)
+opens `stable`. GitHub Actions publishes the full version archive from `gh-pages`
+and refreshes [the latest docs](https://pav-osmolski.github.io/VIIPER/latest/)
+when a documentation change lands on `main`.
+
+The site includes the standalone Windows install script and per-version commit
+lists. Curated release notes live in [CHANGELOG.md](https://github.com/Pav-Osmolski/VIIPER/blob/main/CHANGELOG.md).
 Preview and review documentation changes locally before merging.
