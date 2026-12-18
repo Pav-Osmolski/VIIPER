@@ -10,6 +10,17 @@ const (
 	feedbackWriteTimeout   = time.Second
 )
 
+// StreamMediaMaximumQueueAge bounds replay after a local feedback writer stalls.
+// Apply it only to replaceable PCM or waveform blocks, never to ordered device
+// commands such as an explicit motor stop, trigger changes or LED updates.
+const StreamMediaMaximumQueueAge = 100 * time.Millisecond
+
+// PreserveQueuedMedia allows the caller to opt out for this stream only.
+func PreserveQueuedMedia(conn net.Conn) bool {
+	options, ok := conn.(interface{ VIIPERPreserveQueuedMedia() bool })
+	return ok && options.VIIPERPreserveQueuedMedia()
+}
+
 // NewFeedbackWriter gives one raw device stream a bounded, ordered feedback
 // writer. The USB callback only admits complete packets. When the consumer
 // stalls beyond the queue or write deadline, the usual stream recovery runs.

@@ -80,6 +80,55 @@ func TestAPIServer_StreamHandlerError_ClosesConn(t *testing.T) {
 	_ = c.Close()
 }
 
+func TestAPIServer_QueuedMediaPreferenceIsPerStream(t *testing.T) {
+	usbServer := srvusb.New(srvusb.ServerConfig{Addr: "127.0.0.1:0"},
+		slog.Default(), log.NewRaw(nil))
+	apiServer := api.New(usbServer, "127.0.0.1:0",
+		api.ServerConfig{Addr: "127.0.0.1:0", DeviceHandlerConnectTimeout: 5 * time.Second},
+		slog.Default())
+	t.Cleanup(func() { _ = usbServer.Close() })
+	t.Cleanup(apiServer.Close)
+
+	bus, err := virtualbus.NewWithBusID(71007)
+	require.NoError(t, err)
+	require.NoError(t, usbServer.AddBus(bus))
+	dev, err := xbox360.New(nil)
+	require.NoError(t, err)
+	_, err = bus.Add(dev)
+	require.NoError(t, err)
+	metas := bus.GetAllDeviceMetas()
+	require.Len(t, metas, 1)
+
+	apiServer.Router().RegisterStream("bus/{busId}/{deviceid}",
+		func(conn net.Conn, _ *pusb.Device, _ *slog.Logger) error {
+			var preserved byte
+			if device.PreserveQueuedMedia(conn) {
+				preserved = 1
+			}
+			_, err := conn.Write([]byte{preserved})
+			return err
+		})
+	require.NoError(t, apiServer.Start())
+
+	for _, option := range []struct {
+		suffix string
+		want   byte
+	}{
+		{"", 0}, {" preserve-queued-media", 1}, {"", 0},
+	} {
+		conn, err := net.DialTimeout("tcp", apiServer.Addr(), time.Second)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = conn.Close() })
+		require.NoError(t, conn.SetDeadline(time.Now().Add(time.Second)))
+		_, err = fmt.Fprintf(conn, "bus/%d/%d%s\x00", bus.BusID(), metas[0].Meta.DevID, option.suffix)
+		require.NoError(t, err)
+		var reply [1]byte
+		_, err = io.ReadFull(conn, reply[:])
+		require.NoError(t, err)
+		require.Equal(t, option.want, reply[0])
+	}
+}
+
 func TestAPIServer_WrappedConn(t *testing.T) {
 
 	type testCase struct {

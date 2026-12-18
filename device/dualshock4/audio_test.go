@@ -168,6 +168,78 @@ func TestDuplexWriterFramesSpeakerPCM(t *testing.T) {
 	writer.Stop()
 }
 
+func TestDuplexWriterDropsStaleSpeakerPCMAndPreservesMotorStop(t *testing.T) {
+	server, client := net.Pipe()
+	writer := newDualShock4OutputWriter(server, StreamFrameVersionV3)
+	writer.EnqueueAudio(StreamFrameSpeakerPCM, []byte{0x12})
+	expired := <-writer.audio
+	require.False(t, expired.queuedAt.IsZero())
+	expired.queuedAt = time.Now().Add(-time.Second)
+	writer.audio <- expired
+	pulse := []byte{12, 38, 0, 0, 0, 0, 0}
+	stop := []byte{0, 0, 0, 0, 0, 0, 0}
+	require.True(t, writer.EnqueueControl(StreamFrameOutputState, pulse))
+	require.True(t, writer.EnqueueControl(StreamFrameOutputState, stop))
+	fresh := []byte{0x65}
+	writer.EnqueueAudioOwned(StreamFrameSpeakerPCM, fresh)
+	go writer.Run()
+	t.Cleanup(func() {
+		_ = client.Close()
+		writer.Stop()
+	})
+	require.NoError(t, client.SetReadDeadline(time.Now().Add(time.Second)))
+
+	for index, expected := range [][]byte{pulse, stop, fresh} {
+		header := make([]byte, StreamFrameHeaderSize)
+		_, err := io.ReadFull(client, header)
+		require.NoError(t, err)
+		require.Equal(t, uint32(index), binary.LittleEndian.Uint32(header[8:12]))
+		if index < 2 {
+			require.Equal(t, byte(StreamFrameOutputState), header[5])
+		} else {
+			require.Equal(t, byte(StreamFrameSpeakerPCM), header[5])
+		}
+		payload := make([]byte, binary.LittleEndian.Uint16(header[6:8]))
+		_, err = io.ReadFull(client, payload)
+		require.NoError(t, err)
+		require.Equal(t, expected, payload)
+	}
+}
+
+func TestDuplexWriterRetainsNewestSpeakerPCMWhenFull(t *testing.T) {
+	writer := newDualShock4OutputWriter(nil, StreamFrameVersionV3)
+	for index := range cap(writer.audio) {
+		writer.EnqueueAudio(StreamFrameSpeakerPCM, []byte{byte(index)})
+	}
+	writer.EnqueueAudioOwned(StreamFrameSpeakerPCM, []byte{0x21, 0x43})
+	require.Len(t, writer.audio, cap(writer.audio))
+	for index := 1; index < cap(writer.audio); index++ {
+		frame := <-writer.audio
+		require.Equal(t, []byte{byte(index)}, frame.payload)
+		writer.release(frame)
+	}
+	require.Equal(t, []byte{0x21, 0x43}, (<-writer.audio).payload)
+}
+
+type preserveQueuedMediaConn struct{ net.Conn }
+
+func (preserveQueuedMediaConn) VIIPERPreserveQueuedMedia() bool { return true }
+
+func TestDuplexWriterCanPreservePreviouslyQueuedSpeakerPCM(t *testing.T) {
+	writer := newDualShock4OutputWriter(preserveQueuedMediaConn{}, StreamFrameVersionV3)
+	for index := range cap(writer.audio) {
+		writer.EnqueueAudio(StreamFrameSpeakerPCM, []byte{byte(index)})
+	}
+	writer.EnqueueAudioOwned(StreamFrameSpeakerPCM, []byte{0x21, 0x43})
+	require.Len(t, writer.audio, cap(writer.audio))
+	for index := range cap(writer.audio) {
+		frame := <-writer.audio
+		require.Equal(t, []byte{byte(index)}, frame.payload)
+		require.True(t, frame.queuedAt.IsZero(), "Preserved PCM must have no expiry.")
+		writer.release(frame)
+	}
+}
+
 func TestAudioInterfaceTransitionsDropPreviousGeneration(t *testing.T) {
 	dev, err := New(nil)
 	require.NoError(t, err)

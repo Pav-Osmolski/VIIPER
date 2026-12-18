@@ -157,6 +157,8 @@ func (h *handler) StreamHandler() api.StreamHandlerFunc {
 		var writer *dualShock4OutputWriter
 		if speakerOutput && streamFrameVersion == StreamFrameVersionV3 {
 			writer = newDualShock4OutputWriter(conn, streamFrameVersion)
+			logger.Debug("DualShock 4 speaker stream configured",
+				"skipDelayedMedia", !writer.preserveQueuedMedia)
 			generation, registered := ds4.setFramedOutputCallbacks(func(feedback OutputState) bool {
 				data, err := feedback.MarshalBinary()
 				if err != nil {
@@ -209,6 +211,7 @@ type dualShock4OutputFrame struct {
 	pooledBuffer *dualShock4AudioBuffer
 	audio        bool
 	generation   uint64
+	queuedAt     time.Time
 }
 
 type dualShock4AudioBuffer struct {
@@ -229,33 +232,35 @@ type dualShock4ControlFrame struct {
 // local TCP backpressure. Control feedback and speaker PCM share one writer so
 // their framing sequence is strictly monotonic and conn.Write is never raced.
 type dualShock4OutputWriter struct {
-	conn            net.Conn
-	version         byte
-	controlReady    chan struct{}
-	controlMu       sync.Mutex
-	control         [dualShock4ControlCapacity]dualShock4ControlFrame
-	controlRead     int
-	controlCount    int
-	repeatableTail  bool
-	audio           chan dualShock4OutputFrame
-	stop            chan struct{}
-	done            chan struct{}
-	stopOnce        sync.Once
-	enqueueLock     sync.RWMutex
-	audioWrite      sync.Mutex
-	stopped         bool
-	audioGeneration atomic.Uint64
-	sequence        uint32
-	packet          []byte
-	audioPool       sync.Pool
+	conn                net.Conn
+	preserveQueuedMedia bool
+	version             byte
+	controlReady        chan struct{}
+	controlMu           sync.Mutex
+	control             [dualShock4ControlCapacity]dualShock4ControlFrame
+	controlRead         int
+	controlCount        int
+	repeatableTail      bool
+	audio               chan dualShock4OutputFrame
+	stop                chan struct{}
+	done                chan struct{}
+	stopOnce            sync.Once
+	enqueueLock         sync.RWMutex
+	audioWrite          sync.Mutex
+	stopped             bool
+	audioGeneration     atomic.Uint64
+	sequence            uint32
+	packet              []byte
+	audioPool           sync.Pool
 }
 
 func newDualShock4OutputWriter(conn net.Conn, version byte) *dualShock4OutputWriter {
 	return &dualShock4OutputWriter{
 		conn: conn, version: version,
-		controlReady: make(chan struct{}, 1),
-		audio:        make(chan dualShock4OutputFrame, 256),
-		stop:         make(chan struct{}), done: make(chan struct{}),
+		preserveQueuedMedia: device.PreserveQueuedMedia(conn),
+		controlReady:        make(chan struct{}, 1),
+		audio:               make(chan dualShock4OutputFrame, 256),
+		stop:                make(chan struct{}), done: make(chan struct{}),
 	}
 }
 
@@ -351,9 +356,7 @@ func (w *dualShock4OutputWriter) EnqueueAudio(frameType byte, payload []byte) {
 		frameType: frameType, payload: owned, pooledBuffer: buffer, audio: true,
 		generation: w.audioGeneration.Load(),
 	}
-	if !w.enqueueFrameLocked(w.audio, frame) {
-		w.releaseAudioBuffer(buffer)
-	}
+	w.enqueueAudioLocked(frame)
 }
 
 // EnqueueAudioOwned accepts the immutable buffer transferred by DualShock4's
@@ -368,25 +371,36 @@ func (w *dualShock4OutputWriter) EnqueueAudioOwned(frameType byte, payload []byt
 		return
 	}
 	w.breakControlRepeat()
-	w.enqueueFrameLocked(w.audio, dualShock4OutputFrame{
+	w.enqueueAudioLocked(dualShock4OutputFrame{
 		frameType: frameType, payload: payload, audio: true,
 		generation: w.audioGeneration.Load(),
 	})
 }
 
-// enqueueFrameLocked requires enqueueLock to be held for reading. Reset and
-// shutdown take the write side before draining, so a producer cannot publish a
-// stale frame after the final empty-queue observation.
-func (w *dualShock4OutputWriter) enqueueFrameLocked(
-	queue chan dualShock4OutputFrame, frame dualShock4OutputFrame) bool {
+// enqueueAudioLocked requires enqueueLock to be held for reading. Without
+// preservation, make room for current PCM without stalling the USB/IP callback.
+func (w *dualShock4OutputWriter) enqueueAudioLocked(frame dualShock4OutputFrame) {
+	if !w.preserveQueuedMedia {
+		frame.queuedAt = time.Now()
+	}
 	select {
-	case queue <- frame:
-		return true
+	case w.audio <- frame:
+		return
 	default:
-		// Never block the USB/IP isochronous or HID callback. The receiver
-		// bounds its own latency too, so dropping newest under pathological
-		// backpressure is preferable to stalling the virtual USB device.
-		return false
+	}
+	if w.preserveQueuedMedia {
+		w.release(frame)
+		return
+	}
+	select {
+	case oldest := <-w.audio:
+		w.release(oldest)
+	default:
+	}
+	select {
+	case w.audio <- frame:
+	default:
+		w.release(frame)
 	}
 }
 
@@ -427,7 +441,8 @@ func (w *dualShock4OutputWriter) writeAndRelease(frame dualShock4OutputFrame) bo
 	if frame.audio {
 		w.audioWrite.Lock()
 		defer w.audioWrite.Unlock()
-		if frame.generation != w.audioGeneration.Load() {
+		if frame.generation != w.audioGeneration.Load() ||
+			(!frame.queuedAt.IsZero() && time.Since(frame.queuedAt) >= device.StreamMediaMaximumQueueAge) {
 			w.release(frame)
 			return true
 		}

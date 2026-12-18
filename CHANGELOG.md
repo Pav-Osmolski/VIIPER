@@ -6,6 +6,11 @@ upstream asset is republished here. For DS4Windows, use its bundled backend.
 
 ## Unreleased
 
+## [0.1.24](https://github.com/Pav-Osmolski/VIIPER/releases/tag/v0.1.24) - 2026-12-18
+
+- Bound queued DualSense speaker audio and waveform haptics and DualShock 4 speaker audio after feedback stalls. Paired DS4Windows builds can opt to retain queued media.
+- Preserve ordered device commands such as motor stops, trigger changes and LED updates. Add regression tests for stale media and per-stream opt-out. See [PR #20](https://github.com/Pav-Osmolski/VIIPER/pull/20).
+
 ## [0.1.23](https://github.com/Pav-Osmolski/VIIPER/releases/tag/v0.1.23) - 2026-12-07
 
 - Keep virtual controller input moving when a client stalls while reading feedback. Legacy DualShock 4, Xbox 360, Switch 2 Pro and the Nintendo GameCube Controller for Switch 2 use a bounded, ordered feedback writer. A full queue or timed-out write closes the stalled stream so normal recovery can run.

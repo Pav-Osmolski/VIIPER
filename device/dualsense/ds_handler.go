@@ -168,15 +168,16 @@ func dualSenseV5StreamHandler(deviceName string,
 			return fmt.Errorf("%w: expected %s", device.ErrWrongDeviceType, deviceName)
 		}
 
+		streamGeneration := dse.beginInputStreamGeneration()
+		writer := newDualSenseOutputWriter(conn, dse.beginSpeakerStream(), logger)
 		logger.Info(deviceName+" V5 stream configured",
 			"microphoneInput", true,
 			"speakerOutput", true,
 			"microphoneInterfaceEvents", micInterfaceEvents,
 			"physicalInputMetadata", physicalInputMetadata,
+			"skipDelayedMedia", !writer.preserveQueuedMedia,
 			"frameVersion", StreamFrameVersionV5)
 
-		streamGeneration := dse.beginInputStreamGeneration()
-		writer := newDualSenseOutputWriter(conn, dse.beginSpeakerStream(), logger)
 		go writer.Run()
 		// Capture the media generation at its owning device lock before making
 		// callbacks visible. If a reset lands in the registration window, repeat

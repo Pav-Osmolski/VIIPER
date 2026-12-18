@@ -90,6 +90,123 @@ func TestDualSenseV5WriterPublishesRealtimeHapticsFrame(t *testing.T) {
 	writer.Stop()
 }
 
+func TestDualSenseV5WriterDropsStaleMediaAndPreservesCommands(t *testing.T) {
+	server, client := net.Pipe()
+	writer := newDualSenseOutputWriter(server, nil, nil)
+	writer.SetSpeakerGeneration(1)
+	staleFeedback, staleSpeaker := testV5Media(0x34)
+	writer.EnqueueRealtimeHaptics(staleFeedback)
+	writer.EnqueueAtomicAudioHaptics(staleFeedback, staleSpeaker)
+	for _, queue := range []chan dualSenseOutputFrame{writer.realtimeHaptics, writer.audio} {
+		frame := <-queue
+		if frame.queuedAt.IsZero() {
+			t.Fatal("media was queued without an arrival time")
+		}
+		frame.queuedAt = time.Now().Add(-time.Second)
+		queue <- frame
+	}
+
+	var pulse, stop OutputState
+	pulse.RawOutputReport[0], stop.RawOutputReport[0] = ReportIDOutput, ReportIDOutput
+	pulse.RawOutputReport[1], stop.RawOutputReport[1] = 0x03, 0x03
+	pulse.RawOutputReport[3] = 0x61
+	if !writer.EnqueueOutputState(pulse) || !writer.EnqueueOutputState(stop) {
+		t.Fatal("ordered native commands were rejected")
+	}
+	freshState := OutputState{RumbleSmall: 0x75}
+	freshState.BluetoothCombinedOutputReport[0] = BluetoothCombinedHapticsReportID
+	_, freshSpeaker := testV5Media(0x75)
+	writer.EnqueueRealtimeHapticsStateGeneration(freshState, 1)
+	writer.EnqueueAtomicAudioHapticsState(freshState, freshSpeaker, 1)
+	go writer.Run()
+	t.Cleanup(func() {
+		_ = client.Close()
+		writer.Stop()
+	})
+	if err := client.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+
+	var commandCount, waveformCount, speakerCount int
+	for sequence := uint32(0); sequence < 4; sequence++ {
+		header, payload := readDualSenseOutputFrame(t, client)
+		if binary.LittleEndian.Uint32(header[8:12]) != sequence {
+			t.Fatalf("expired media consumed a frame sequence: % x", header)
+		}
+		switch header[5] {
+		case StreamFrameOutputState:
+			var state OutputState
+			if err := state.UnmarshalV5Binary(payload); err != nil {
+				t.Fatal(err)
+			}
+			expected := [...]OutputState{pulse, stop}
+			if commandCount >= len(expected) || state.RawOutputReport != expected[commandCount].RawOutputReport {
+				t.Fatalf("wrong native command %d: % x", commandCount, state.RawOutputReport)
+			}
+			commandCount++
+		case StreamFrameRealtimeHaptics:
+			if payload[0] != freshState.RumbleSmall {
+				t.Fatal("replayed stale waveform")
+			}
+			waveformCount++
+		case StreamFrameAtomicAudioHaptics:
+			if !bytes.Equal(payload[dualSenseAtomicFeedbackPrefix+OutputStateV5Size:], freshSpeaker) {
+				t.Fatal("replayed stale speaker PCM")
+			}
+			speakerCount++
+		default:
+			t.Fatalf("unexpected frame: % x", header)
+		}
+	}
+	if commandCount != 2 || waveformCount != 1 || speakerCount != 1 {
+		t.Fatalf("unexpected frames: commands=%d waveforms=%d speaker=%d", commandCount, waveformCount, speakerCount)
+	}
+	writer.Stop()
+	if got := writer.telemetry.snapshot(); got.DroppedPayloads != 1 || got.WrittenPayloads != 1 {
+		t.Fatalf("unexpected speaker telemetry: %+v", got)
+	}
+	if len(writer.audioFree) != cap(writer.audioFree) || len(writer.realtimeFree) != cap(writer.realtimeFree) {
+		t.Fatal("writer did not return expired and delivered media buffers")
+	}
+}
+
+type preserveQueuedMediaConn struct{ net.Conn }
+
+func (preserveQueuedMediaConn) VIIPERPreserveQueuedMedia() bool { return true }
+
+func TestDualSenseV5WriterCanPreserveQueuedMedia(t *testing.T) {
+	server, client := net.Pipe()
+	writer := newDualSenseOutputWriter(preserveQueuedMediaConn{server}, nil, nil)
+	writer.SetSpeakerGeneration(1)
+	feedback, speaker := testV5Media(0x34)
+	writer.EnqueueRealtimeHaptics(feedback)
+	writer.EnqueueAtomicAudioHaptics(feedback, speaker)
+	for _, queue := range []chan dualSenseOutputFrame{writer.realtimeHaptics, writer.audio} {
+		frame := <-queue
+		if !frame.queuedAt.IsZero() {
+			t.Fatal("preserved media must have no expiry")
+		}
+		queue <- frame
+	}
+	go writer.Run()
+	t.Cleanup(func() {
+		_ = client.Close()
+		writer.Stop()
+	})
+	if err := client.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	header, payload := readDualSenseOutputFrame(t, client)
+	if header[5] != StreamFrameRealtimeHaptics || payload[0] != feedback[0] {
+		t.Fatalf("queued waveform was not delivered: header % x", header)
+	}
+	header, payload = readDualSenseOutputFrame(t, client)
+	if header[5] != StreamFrameAtomicAudioHaptics ||
+		!bytes.Equal(payload[dualSenseAtomicFeedbackPrefix+OutputStateV5Size:], speaker) {
+		t.Fatalf("queued speaker PCM was not delivered: header % x", header)
+	}
+}
+
 func TestDualSenseV5WriterKeepsOnlyLatestOutputState(t *testing.T) {
 	writer := newDualSenseOutputWriter(nil, nil, nil)
 	first := OutputState{RumbleSmall: 1}
