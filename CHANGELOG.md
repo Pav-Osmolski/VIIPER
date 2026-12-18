@@ -9,7 +9,7 @@ upstream asset is republished here. For DS4Windows, use its bundled backend.
 ## [0.1.24](https://github.com/Pav-Osmolski/VIIPER/releases/tag/v0.1.24) - 2026-12-18
 
 - Bound queued DualSense speaker audio and waveform haptics and DualShock 4 speaker audio after feedback stalls. Paired DS4Windows builds can opt to retain queued media.
-- Use the newest pending motor state after a stall on the affected feedback paths. Add regression tests for stale media, current motor state and the opt-out.
+- Preserve ordered device commands such as motor stops, trigger changes and LED updates. Add regression tests for stale media and per-stream opt-out. See [PR #20](https://github.com/Pav-Osmolski/VIIPER/pull/20).
 
 ## [0.1.23](https://github.com/Pav-Osmolski/VIIPER/releases/tag/v0.1.23) - 2026-12-07
 
