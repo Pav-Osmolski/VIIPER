@@ -354,9 +354,12 @@ func (s *Server) handleConn(conn net.Conn, connCtx context.Context) {
 		// path. Keep that reader in front of the connection for the device
 		// handler; otherwise the first input/microphone frame of a reconnect can
 		// disappear in the handshake reader and stall framing indefinitely.
-		buffered := &bufferedReadConn{Conn: conn, reader: r}
-		var streamConn net.Conn = buffered
 		protectedXbox := strings.HasSuffix(path, "/stream-authorized-xboxone")
+		buffered := &bufferedReadConn{
+			Conn: conn, reader: r,
+			preserveQueuedMedia: !protectedXbox && payload == "preserve-queued-media",
+		}
+		var streamConn net.Conn = buffered
 		var xboxAdmission *XboxOneRegistrationAdmission
 		if protectedXbox {
 			if !isAuth {
@@ -486,11 +489,16 @@ func (s *Server) handleConn(conn net.Conn, connCtx context.Context) {
 
 type bufferedReadConn struct {
 	net.Conn
-	reader *bufio.Reader
+	reader              *bufio.Reader
+	preserveQueuedMedia bool
 }
 
 func (c *bufferedReadConn) Read(buffer []byte) (int, error) {
 	return c.reader.Read(buffer)
+}
+
+func (c *bufferedReadConn) VIIPERPreserveQueuedMedia() bool {
+	return c.preserveQueuedMedia
 }
 
 // VIIPERAuthenticated preserves the handshake fact through the buffered

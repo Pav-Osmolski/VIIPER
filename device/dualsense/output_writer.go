@@ -7,6 +7,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/Alia5/VIIPER/device"
 )
 
 const (
@@ -107,6 +109,7 @@ type dualSenseOutputFrame struct {
 	generationTagged bool
 	pool             byte
 	generation       uint64
+	queuedAt         time.Time
 }
 
 const (
@@ -122,6 +125,7 @@ const (
 // backpressure, so speaker extraction uses a fixed pool and a bounded queue.
 type dualSenseOutputWriter struct {
 	conn                     net.Conn
+	preserveQueuedMedia      bool
 	logger                   *slog.Logger
 	telemetry                *dualSenseSpeakerStreamTelemetry
 	control                  chan dualSenseOutputFrame
@@ -172,10 +176,11 @@ func newDualSenseOutputWriter(conn net.Conn,
 		<-lifecycleTimer.C
 	}
 	w := &dualSenseOutputWriter{
-		conn:      conn,
-		logger:    logger,
-		telemetry: telemetry,
-		control:   make(chan dualSenseOutputFrame, dualSenseOutputControlQueueCapacity),
+		conn:                conn,
+		preserveQueuedMedia: device.PreserveQueuedMedia(conn),
+		logger:              logger,
+		telemetry:           telemetry,
+		control:             make(chan dualSenseOutputFrame, dualSenseOutputControlQueueCapacity),
 		realtimeHaptics: make(chan dualSenseOutputFrame,
 			dualSenseOutputControlQueueCapacity),
 		audio:                    make(chan dualSenseOutputFrame, dualSenseOutputAudioQueueCapacity),
@@ -265,6 +270,9 @@ func (w *dualSenseOutputWriter) enqueueCopiedFrameLocked(
 		generation:       generation,
 		generationTagged: generation != 0,
 	}
+	if pool == dualSenseOutputPoolRealtime && !w.preserveQueuedMedia {
+		frame.queuedAt = time.Now()
+	}
 	if w.enqueueFrameLocked(queue, frame) {
 		return true
 	}
@@ -336,6 +344,9 @@ func (w *dualSenseOutputWriter) enqueueOutputState(frameType byte,
 		pool:             pool,
 		generation:       generation,
 		generationTagged: realtime && generation != 0,
+	}
+	if realtime && !w.preserveQueuedMedia {
+		frame.queuedAt = time.Now()
 	}
 	if !w.enqueueFrameLocked(queue, frame) {
 		w.release(frame)
@@ -569,6 +580,9 @@ func (w *dualSenseOutputWriter) enqueueAtomicAudioHaptics(feedback []byte,
 		audio:            true,
 		generationTagged: true,
 		generation:       generation,
+	}
+	if !w.preserveQueuedMedia {
+		frame.queuedAt = time.Now()
 	}
 	if !w.enqueueFrameLocked(w.audio, frame) {
 		w.audioFree <- buffer[:cap(buffer)]
@@ -816,6 +830,12 @@ func (w *dualSenseOutputWriter) drainOrderedControl() {
 }
 
 func (w *dualSenseOutputWriter) writeAndRelease(frame dualSenseOutputFrame) bool {
+	// Discard only whole blocks that have not entered the framed stream.
+	if !frame.queuedAt.IsZero() &&
+		time.Since(frame.queuedAt) >= device.StreamMediaMaximumQueueAge {
+		w.dropQueuedMedia(frame)
+		return true
+	}
 	if frame.generationTagged {
 		// The stream writer is the sole owner of the in-flight marker. Publish
 		// it before checking the authoritative generation so reset has two safe
@@ -825,13 +845,7 @@ func (w *dualSenseOutputWriter) writeAndRelease(frame dualSenseOutputFrame) bool
 		w.audioInFlightSequence.Add(1)
 		if frame.generation != w.audioGeneration.Load() {
 			w.completeAudioWrite()
-			if frame.audio {
-				w.recordSpeakerDrop(atomicSpeakerPCMBytes(frame.payload))
-			}
-			w.release(frame)
-			if frame.audio {
-				w.telemetry.queueDepth.Store(uint64(len(w.audio)))
-			}
+			w.dropQueuedMedia(frame)
 			return true
 		}
 	}
@@ -853,6 +867,14 @@ func (w *dualSenseOutputWriter) writeAndRelease(frame dualSenseOutputFrame) bool
 		w.traceSpeakerState(false)
 	}
 	return ok
+}
+
+func (w *dualSenseOutputWriter) dropQueuedMedia(frame dualSenseOutputFrame) {
+	if frame.audio {
+		w.recordSpeakerDrop(atomicSpeakerPCMBytes(frame.payload))
+		w.telemetry.queueDepth.Store(uint64(len(w.audio)))
+	}
+	w.release(frame)
 }
 
 func (w *dualSenseOutputWriter) completeAudioWrite() {
