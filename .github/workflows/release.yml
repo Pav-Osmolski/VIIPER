@@ -112,7 +112,7 @@ jobs:
             - name: Format release title
               id: release_title
               shell: bash
-              run: printf 'title=VIIPER %s\n' "${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+              run: printf 'title=VIIPER (DS4Windows fork) %s\n' "${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
 
             - name: Create Release
               id: create_release
@@ -121,6 +121,11 @@ jobs:
                   tag_name: ${{ github.ref_name }}
                   name: ${{ steps.release_title.outputs.title }}
                   body: |
+                      This release is from [VIIPER (DS4Windows fork)](https://github.com/Pav-Osmolski/VIIPER).
+                      It builds on [hbashton/VIIPER](https://github.com/hbashton/VIIPER) and
+                      [Alia5's original VIIPER project](https://github.com/Alia5/VIIPER).
+                      Use the backend included with your [DS4Windows release](https://github.com/Pav-Osmolski/DS4Windows/releases).
+
                       ${{ needs.generate-changelog.outputs.changelog }}
 
                       ---
@@ -130,10 +135,8 @@ jobs:
                       <details>
                       <summary><b>Windows (DS4Windows)</b></summary>
 
-                      Install with the matching DS4Windows all-in-one installer,
-                      or use **Settings > VIIPER Virtual Controller Support >
-                      Install / Repair**. The standalone Windows script is
-                      developer-only so it cannot create a competing backend.
+                      Install with the matching DS4Windows installer or use
+                      **Settings → Components → Install / Repair VIIPER**.
                       </details>
 
                       <details>
