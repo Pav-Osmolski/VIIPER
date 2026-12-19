@@ -1,5 +1,11 @@
 # Local startup diagnostics
 
+Under **Settings > Components**, DS4Windows identifies **VIIPER (DS4Windows
+fork)** and shows the selected executable's verified build or the expected
+build when verification fails. DS4Windows writes the full commit and executable
+SHA-256 to its log. The backend's own startup log records its version, source
+revision and build date at the default log level.
+
 In DS4Windows, open **Settings → Updates & tools → Controller/Driver Setup**
 to see both VIIPER and USB/IP status. Use **Refresh** to repeat the checks
 or **Open log** to inspect the available setup log. For failed authentication,

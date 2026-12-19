@@ -1,6 +1,6 @@
 <img src="docs/viiper.svg" align="right" width="128" alt="VIIPER logo" />
 
-# VIIPER
+# VIIPER (DS4Windows fork)
 
 [![Build](https://github.com/Pav-Osmolski/VIIPER/actions/workflows/snapshots.yml/badge.svg)](https://github.com/Pav-Osmolski/VIIPER/actions)
 
@@ -18,7 +18,9 @@ Download the matching x64 package from
 The Setup EXE includes VIIPER and the pinned USB/IP driver. Portable packages
 include their matching backend; extract the complete archive. Use
 **Settings > Components > Install / Repair VIIPER** if the app requests repair, and restart
-Windows when setup asks. Do not independently substitute another backend or driver.
+Windows when setup asks. Use the backend shipped with your DS4Windows build.
+**Settings > Components** shows the selected backend's build identity. For the
+original project and its downloads, visit [Alia5/VIIPER](https://github.com/Alia5/VIIPER).
 
 Windows 11 x64 is recommended for DS4Windows. Users have confirmed that it also
 runs on Windows 10 Home and Pro 22H2. Consult the app release notes for signing

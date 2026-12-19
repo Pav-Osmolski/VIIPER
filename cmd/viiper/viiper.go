@@ -52,6 +52,8 @@ func main() {
 		}
 	}()
 
+	logger.Info(distributionName, "version", Version, "commit", sourceRevision, "build_date", Date)
+
 	rawLogger := setupRawLogger(&cli, logger, &closeFiles)
 
 	ctx.Bind(logger)
