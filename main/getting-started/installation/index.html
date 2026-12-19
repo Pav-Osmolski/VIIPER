@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Virtual Input over IP EmulatoR - Documentation">
+        <meta name="description" content="Documentation for the USB/IP backend bundled with DS4Windows">
       
       
         <meta name="author" content="Peter Repukat">
@@ -27,7 +27,7 @@
     
     
       
-        <title>Installation - VIIPER Documentation</title>
+        <title>Installation - VIIPER (DS4Windows fork)</title>
       
     
     
@@ -98,7 +98,7 @@
 
 <header class="md-header" data-md-component="header">
   <nav class="md-header__inner md-grid" aria-label="Header">
-    <a href="../.." title="VIIPER Documentation" class="md-header__button md-logo" aria-label="VIIPER Documentation" data-md-component="logo">
+    <a href="../.." title="VIIPER (DS4Windows fork)" class="md-header__button md-logo" aria-label="VIIPER (DS4Windows fork)" data-md-component="logo">
       
   <img src="../../viiper.svg" alt="logo">
 
@@ -111,7 +111,7 @@
       <div class="md-header__ellipsis">
         <div class="md-header__topic">
           <span class="md-ellipsis">
-            VIIPER Documentation
+            VIIPER (DS4Windows fork)
           </span>
         </div>
         <div class="md-header__topic" data-md-component="header-topic">
@@ -443,12 +443,12 @@
 
 <nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
   <label class="md-nav__title" for="__drawer">
-    <a href="../.." title="VIIPER Documentation" class="md-nav__button md-logo" aria-label="VIIPER Documentation" data-md-component="logo">
+    <a href="../.." title="VIIPER (DS4Windows fork)" class="md-nav__button md-logo" aria-label="VIIPER (DS4Windows fork)" data-md-component="logo">
       
   <img src="../../viiper.svg" alt="logo">
 
     </a>
-    VIIPER Documentation
+    VIIPER (DS4Windows fork)
   </label>
   
     <div class="md-nav__source">
@@ -1878,8 +1878,8 @@
 <h2 id="ds4windows-on-windows-x64">DS4Windows on Windows x64</h2>
 <p>Use <a href="https://github.com/Pav-Osmolski/DS4Windows/releases">Pav-Osmolski/DS4Windows Releases</a>
 and follow <a href="https://pav-osmolski.github.io/DS4Windows/docs/getting-started/">the app setup guide</a>.
-The Setup EXE includes the matching backend and driver; portable users extract
-the whole package and retain its backend files. Use <strong>Settings &gt; Components &gt; Install / Repair
+The Setup EXE includes the matching <strong>VIIPER (DS4Windows fork)</strong> build and USB/IP
+driver. Portable users extract the entire package to keep its backend files. Use <strong>Settings &gt; Components &gt; Install / Repair
 VIIPER</strong> when requested. Restart Windows if setup asks.</p>
 <p>Installed copies use <code>%ProgramFiles%\DS4Windows\VIIPER</code>; portable copies keep
 their backend beside DS4Windows. The app verifies the expected executable,
@@ -1887,7 +1887,7 @@ USB/IP files, ABI and API readiness. Avoid a separate standalone service that
 competes with this ownership.</p>
 <p>DS4Windows has pinned usbip-win2 <strong>0.9.8.1 x64</strong> since <strong>5.0.15</strong> with VIIPER
 <strong>0.1.10</strong>. Use the driver and backend shipped with the DS4Windows release you
-installed. See <a href="../usbip/">USB/IP</a> for the prerequisites and <a href="../../startup-diagnostics/">startup diagnostics</a>
+installed. Check the build under <strong>Settings &gt; Components</strong>. See <a href="../usbip/">USB/IP</a> for the prerequisites and <a href="../../startup-diagnostics/">startup diagnostics</a>
 for failed checks.
 The app's unsigned release status is documented on its release page; driver
 signing and app signing are separate properties.</p>

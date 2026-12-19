@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Virtual Input over IP EmulatoR - Documentation">
+        <meta name="description" content="Documentation for the USB/IP backend bundled with DS4Windows">
       
       
         <meta name="author" content="Peter Repukat">
@@ -25,7 +25,7 @@
     
     
       
-        <title>VIIPER Documentation</title>
+        <title>VIIPER (DS4Windows fork)</title>
       
     
     
@@ -78,7 +78,7 @@
     <div data-md-component="skip">
       
         
-        <a href="#viiper-documentation" class="md-skip">
+        <a href="#viiper-ds4windows-fork" class="md-skip">
           Skip to content
         </a>
       
@@ -96,7 +96,7 @@
 
 <header class="md-header" data-md-component="header">
   <nav class="md-header__inner md-grid" aria-label="Header">
-    <a href="." title="VIIPER Documentation" class="md-header__button md-logo" aria-label="VIIPER Documentation" data-md-component="logo">
+    <a href="." title="VIIPER (DS4Windows fork)" class="md-header__button md-logo" aria-label="VIIPER (DS4Windows fork)" data-md-component="logo">
       
   <img src="viiper.svg" alt="logo">
 
@@ -109,7 +109,7 @@
       <div class="md-header__ellipsis">
         <div class="md-header__topic">
           <span class="md-ellipsis">
-            VIIPER Documentation
+            VIIPER (DS4Windows fork)
           </span>
         </div>
         <div class="md-header__topic" data-md-component="header-topic">
@@ -441,12 +441,12 @@
 
 <nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
   <label class="md-nav__title" for="__drawer">
-    <a href="." title="VIIPER Documentation" class="md-nav__button md-logo" aria-label="VIIPER Documentation" data-md-component="logo">
+    <a href="." title="VIIPER (DS4Windows fork)" class="md-nav__button md-logo" aria-label="VIIPER (DS4Windows fork)" data-md-component="logo">
       
   <img src="viiper.svg" alt="logo">
 
     </a>
-    VIIPER Documentation
+    VIIPER (DS4Windows fork)
   </label>
   
     <div class="md-nav__source">
@@ -1824,16 +1824,18 @@
   
 
 
-<h1 id="viiper-documentation">VIIPER documentation</h1>
-<p>VIIPER is the USB/IP backend used by
+<h1 id="viiper-ds4windows-fork">VIIPER (DS4Windows fork)</h1>
+<p>This is the USB/IP backend used by
 <a href="https://github.com/Pav-Osmolski/DS4Windows">Pav-Osmolski/DS4Windows</a>.
-This fork continues hbashton's integration and the original Alia5 framework.</p>
+It builds on <a href="https://github.com/hbashton/VIIPER">hbashton/VIIPER</a> and the
+original <a href="https://github.com/Alia5/VIIPER">Alia5/VIIPER</a> project.</p>
 <h2 id="ds4windows-users">DS4Windows users</h2>
 <p>Use the <a href="https://github.com/Pav-Osmolski/DS4Windows/releases">matching DS4Windows package</a>
 and its setup/repair controls. See <a href="getting-started/installation/">Installation</a>
 and <a href="startup-diagnostics/">Startup diagnostics</a>. The app owns backend launch,
 credentials and compatibility checks. Portable packages keep the matching
-backend beside the app; installed copies use the managed installation.</p>
+backend beside the app; installed copies use the managed installation.
+Open <strong>Settings &gt; Components</strong> in DS4Windows to check the selected build.</p>
 <h2 id="feeder-and-backend-developers">Feeder and backend developers</h2>
 <table>
 <thead>
