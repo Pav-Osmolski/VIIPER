@@ -13,22 +13,27 @@ var asciiBrailleColoredSmall string
 //go:embed ascii_braille_colored.txt
 var asciiBrailleColoredBig string
 
+const distributionName = "VIIPER (DS4Windows fork)"
+
 var (
 	Version = ""
 	Commit  = ""
 	Date    = ""
+
+	sourceRevision string
 )
 
 var descriptionTemplate = `
+%s
 Virtual Input over IP EmulatoR
   Version: %s (%s)
            %s
-  Source:  https://github.com/hbashton/VIIPER
+  Source:  https://github.com/Pav-Osmolski/VIIPER
   License: GPLv3
 `
 
 func Description() string {
-	return fmt.Sprintf(descriptionTemplate, Version, Commit, Date)
+	return fmt.Sprintf(descriptionTemplate, distributionName, Version, Commit, Date)
 }
 
 func init() {
@@ -42,6 +47,7 @@ func init() {
 		for _, setting := range info.Settings {
 			switch setting.Key {
 			case "vcs.revision":
+				sourceRevision = setting.Value
 				if Commit == "" {
 					if len(setting.Value) > 7 {
 						Commit = setting.Value[:7]
@@ -68,5 +74,8 @@ func init() {
 	}
 	if Date == "" {
 		Date = "unknown"
+	}
+	if sourceRevision == "" {
+		sourceRevision = Commit
 	}
 }

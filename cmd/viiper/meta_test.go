@@ -5,12 +5,15 @@ import (
 	"testing"
 )
 
-func TestDescriptionUsesHbashtonSource(t *testing.T) {
+func TestDescriptionIdentifiesDistributionAndBuild(t *testing.T) {
 	description := Description()
-	if !strings.Contains(description, "Source:  https://github.com/hbashton/VIIPER") {
-		t.Fatalf("Description() does not contain the hbashton source URL: %q", description)
-	}
-	if strings.Contains(strings.ToLower(description), "alia5") {
-		t.Fatalf("Description() retains the Alia5 source URL: %q", description)
+	for _, want := range []string{
+		"VIIPER (DS4Windows fork)",
+		"Version: " + Version + " (" + Commit + ")",
+		"Source:  https://github.com/Pav-Osmolski/VIIPER",
+	} {
+		if !strings.Contains(description, want) {
+			t.Errorf("Description() is missing %q: %q", want, description)
+		}
 	}
 }

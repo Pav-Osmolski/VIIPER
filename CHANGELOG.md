@@ -1,10 +1,14 @@
 # Changelog
 
-Curated release history inherited by the Pav-Osmolski VIIPER fork.
-These records describe their original releases, not a promise that every
-upstream asset is republished here. For DS4Windows, use its bundled backend.
+Release history for [VIIPER (DS4Windows fork)](https://github.com/Pav-Osmolski/VIIPER).
+Historical entries retain their original release links. [Alia5/VIIPER](https://github.com/Alia5/VIIPER)
+has its own release history. DS4Windows users should use the backend included
+with their DS4Windows release.
 
-## Unreleased
+## [0.1.25](https://github.com/Pav-Osmolski/VIIPER/releases/tag/v0.1.25) - 2026-12-19
+
+- Identify VIIPER (DS4Windows fork) in command-line help and record the version, source revision and build date in startup logs.
+- Keep fields such as the device and connection in coloured console logs. Thanks to [@Alia5](https://github.com/Alia5) for the [upstream logging fix](https://github.com/Alia5/VIIPER/commit/642c8a3dea3e7b2b3320a6df451edec0692f9c96).
 
 ## [0.1.24](https://github.com/Pav-Osmolski/VIIPER/releases/tag/v0.1.24) - 2026-12-18
 

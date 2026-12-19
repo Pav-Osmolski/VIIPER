@@ -1,5 +1,5 @@
-site_name: VIIPER Documentation
-site_description: Virtual Input over IP EmulatoR - Documentation
+site_name: VIIPER (DS4Windows fork)
+site_description: Documentation for the USB/IP backend bundled with DS4Windows
 site_author: Peter Repukat
 repo_name: Pav-Osmolski/VIIPER
 repo_url: https://github.com/Pav-Osmolski/VIIPER

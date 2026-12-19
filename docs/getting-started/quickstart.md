@@ -1,5 +1,8 @@
 # Quick Start
 
+These examples run **VIIPER (DS4Windows fork)** as a standalone server. For a
+managed DS4Windows setup, follow the [installation guide](installation.md#ds4windows-on-windows-x64).
+
 ## 📋 Prerequisites
 
 Ensure you have:

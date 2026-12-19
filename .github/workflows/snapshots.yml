@@ -109,11 +109,12 @@ jobs:
                   GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
               with:
                   tag_name: dev-snapshot
-                  name: "Dev Build ${{ steps.build_info.outputs.version }}"
+                  name: "VIIPER (DS4Windows fork) development build ${{ steps.build_info.outputs.version }}"
                   prerelease: true
                   body: |
-                      Automated development build.  
-                      ⚠️ These are the latest development builds and may contain bugs or unfinished features.
+                      Automated preview of [VIIPER (DS4Windows fork)](https://github.com/Pav-Osmolski/VIIPER).
+                      For regular use, keep the backend included with your DS4Windows release.
+                      Standalone upstream releases are available from [Alia5/VIIPER](https://github.com/Alia5/VIIPER/releases).
 
                       ${{ needs.generate-changelog.outputs.changelog }}
 
@@ -124,19 +125,15 @@ jobs:
                       <details>
                       <summary><b>Windows (DS4Windows)</b></summary>
 
-                      Install with the matching DS4Windows all-in-one installer,
-                      or use **Settings > VIIPER Virtual Controller Support >
-                      Install / Repair**. The standalone Windows script is
-                      developer-only so it cannot create a competing backend.
+                      Install with the matching DS4Windows installer or use
+                      **Settings → Components → Install / Repair VIIPER**.
                       </details>
 
                       <details>
                       <summary><b>Linux</b></summary>
 
-                      ```bash
-                      curl -fsSL https://raw.githubusercontent.com/hbashton/VIIPER/main/scripts/install.sh | sh
-                      ```
-                      Installs / updates to `/usr/local/bin/viiper`
+                      Use this release's Linux archive and follow the
+                      [installation guide for this fork](https://pav-osmolski.github.io/VIIPER/latest/getting-started/installation/).
                       </details>
                   files: |
                       ./release_files/*

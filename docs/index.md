@@ -1,8 +1,9 @@
-# VIIPER documentation
+# VIIPER (DS4Windows fork)
 
-VIIPER is the USB/IP backend used by
+This is the USB/IP backend used by
 [Pav-Osmolski/DS4Windows](https://github.com/Pav-Osmolski/DS4Windows).
-This fork continues hbashton's integration and the original Alia5 framework.
+It builds on [hbashton/VIIPER](https://github.com/hbashton/VIIPER) and the
+original [Alia5/VIIPER](https://github.com/Alia5/VIIPER) project.
 
 ## DS4Windows users
 
@@ -11,6 +12,7 @@ and its setup/repair controls. See [Installation](getting-started/installation.m
 and [Startup diagnostics](startup-diagnostics.md). The app owns backend launch,
 credentials and compatibility checks. Portable packages keep the matching
 backend beside the app; installed copies use the managed installation.
+Open **Settings > Components** in DS4Windows to check the selected build.
 
 ## Feeder and backend developers
 

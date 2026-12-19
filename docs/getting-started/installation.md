@@ -6,8 +6,8 @@
 
 Use [Pav-Osmolski/DS4Windows Releases](https://github.com/Pav-Osmolski/DS4Windows/releases)
 and follow [the app setup guide](https://pav-osmolski.github.io/DS4Windows/docs/getting-started/).
-The Setup EXE includes the matching backend and driver; portable users extract
-the whole package and retain its backend files. Use **Settings > Components > Install / Repair
+The Setup EXE includes the matching **VIIPER (DS4Windows fork)** build and USB/IP
+driver. Portable users extract the entire package to keep its backend files. Use **Settings > Components > Install / Repair
 VIIPER** when requested. Restart Windows if setup asks.
 
 Installed copies use `%ProgramFiles%\DS4Windows\VIIPER`; portable copies keep
@@ -17,7 +17,7 @@ competes with this ownership.
 
 DS4Windows has pinned usbip-win2 **0.9.8.1 x64** since **5.0.15** with VIIPER
 **0.1.10**. Use the driver and backend shipped with the DS4Windows release you
-installed. See [USB/IP](usbip.md) for the prerequisites and [startup diagnostics](../startup-diagnostics.md)
+installed. Check the build under **Settings > Components**. See [USB/IP](usbip.md) for the prerequisites and [startup diagnostics](../startup-diagnostics.md)
 for failed checks.
 The app's unsigned release status is documented on its release page; driver
 signing and app signing are separate properties.
