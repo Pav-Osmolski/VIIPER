@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Alia5/VIIPER/controllerfeedback"
 	"github.com/Alia5/VIIPER/device"
 )
 
@@ -110,6 +111,19 @@ type dualSenseOutputFrame struct {
 	pool             byte
 	generation       uint64
 	queuedAt         time.Time
+	queuedUs         uint64
+}
+
+func hostMediaClockAvailable() bool {
+	_, ok := controllerfeedback.HostMonotonicMicroseconds()
+	return ok
+}
+
+func (w *dualSenseOutputWriter) markMedia(frame *dualSenseOutputFrame) {
+	frame.queuedAt = time.Now()
+	if w.timedMedia {
+		frame.queuedUs, _ = controllerfeedback.HostMonotonicMicroseconds()
+	}
 }
 
 const (
@@ -126,6 +140,7 @@ const (
 type dualSenseOutputWriter struct {
 	conn                     net.Conn
 	preserveQueuedMedia      bool
+	timedMedia               bool
 	logger                   *slog.Logger
 	telemetry                *dualSenseSpeakerStreamTelemetry
 	control                  chan dualSenseOutputFrame
@@ -195,7 +210,7 @@ func newDualSenseOutputWriter(conn net.Conn,
 		done:                     make(chan struct{}),
 		audioWriteComplete:       make(chan struct{}, 1),
 		lifecycleTimer:           lifecycleTimer,
-		packet:                   make([]byte, 0, StreamFrameHeaderSize+dualSenseSpeakerPayloadCapacity),
+		packet:                   make([]byte, 0, StreamFrameHeaderSize+dualSenseSpeakerPayloadCapacity+16),
 		lastTrace:                time.Now(),
 	}
 	w.streamViable.Store(conn != nil)
@@ -271,7 +286,7 @@ func (w *dualSenseOutputWriter) enqueueCopiedFrameLocked(
 		generationTagged: generation != 0,
 	}
 	if pool == dualSenseOutputPoolRealtime && !w.preserveQueuedMedia {
-		frame.queuedAt = time.Now()
+		w.markMedia(&frame)
 	}
 	if w.enqueueFrameLocked(queue, frame) {
 		return true
@@ -346,7 +361,7 @@ func (w *dualSenseOutputWriter) enqueueOutputState(frameType byte,
 		generationTagged: realtime && generation != 0,
 	}
 	if realtime && !w.preserveQueuedMedia {
-		frame.queuedAt = time.Now()
+		w.markMedia(&frame)
 	}
 	if !w.enqueueFrameLocked(queue, frame) {
 		w.release(frame)
@@ -582,7 +597,7 @@ func (w *dualSenseOutputWriter) enqueueAtomicAudioHaptics(feedback []byte,
 		generation:       generation,
 	}
 	if !w.preserveQueuedMedia {
-		frame.queuedAt = time.Now()
+		w.markMedia(&frame)
 	}
 	if !w.enqueueFrameLocked(w.audio, frame) {
 		w.audioFree <- buffer[:cap(buffer)]
@@ -1053,7 +1068,25 @@ func (w *dualSenseOutputWriter) write(frame dualSenseOutputFrame) bool {
 	if len(frame.payload) > int(^uint16(0)) {
 		return true
 	}
+	kind := frame.frameType
+	var writeUs uint64
+	if frame.queuedUs != 0 && (kind == StreamFrameRealtimeHaptics || kind == StreamFrameAtomicAudioHaptics) {
+		if now, ok := controllerfeedback.HostMonotonicMicroseconds(); ok && now >= frame.queuedUs {
+			writeUs = now
+			if kind == StreamFrameRealtimeHaptics {
+				kind = StreamFrameTimedRealtimeHaptics
+			} else {
+				kind = StreamFrameTimedAudioHaptics
+			}
+		}
+	}
 	packetLength := StreamFrameHeaderSize + len(frame.payload)
+	if writeUs != 0 {
+		packetLength += 16
+	}
+	if packetLength-StreamFrameHeaderSize > int(^uint16(0)) {
+		return false
+	}
 	if cap(w.packet) < packetLength {
 		w.packet = make([]byte, packetLength)
 	} else {
@@ -1065,13 +1098,18 @@ func (w *dualSenseOutputWriter) write(frame dualSenseOutputFrame) bool {
 	header[2] = StreamFrameMagic2
 	header[3] = StreamFrameMagic3
 	header[4] = StreamFrameVersionV5
-	header[5] = frame.frameType
-	binary.LittleEndian.PutUint16(header[6:8], uint16(len(frame.payload)))
+	header[5] = kind
+	payload := w.packet[StreamFrameHeaderSize:]
+	copy(payload, frame.payload)
+	if writeUs != 0 {
+		binary.LittleEndian.PutUint64(payload[len(frame.payload):], frame.queuedUs)
+		binary.LittleEndian.PutUint64(payload[len(frame.payload)+8:], writeUs)
+	}
+	binary.LittleEndian.PutUint16(header[6:8], uint16(len(payload)))
 	binary.LittleEndian.PutUint32(header[8:12], w.sequence)
 	w.sequence++
 	binary.LittleEndian.PutUint32(header[12:16],
-		framedStreamCRC(header[4:12], frame.payload))
-	copy(w.packet[StreamFrameHeaderSize:], frame.payload)
+		framedStreamCRC(header[4:12], payload))
 
 	remaining := w.packet
 	for len(remaining) > 0 {

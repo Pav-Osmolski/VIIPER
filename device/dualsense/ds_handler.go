@@ -170,12 +170,17 @@ func dualSenseV5StreamHandler(deviceName string,
 
 		streamGeneration := dse.beginInputStreamGeneration()
 		writer := newDualSenseOutputWriter(conn, dse.beginSpeakerStream(), logger)
+		if negotiated, ok := conn.(interface{ VIIPERTimedMedia() bool }); ok {
+			writer.timedMedia = !writer.preserveQueuedMedia && dse.hapticsConverter == sonyRearHapticsConverter &&
+				negotiated.VIIPERTimedMedia() && hostMediaClockAvailable()
+		}
 		logger.Info(deviceName+" V5 stream configured",
 			"microphoneInput", true,
 			"speakerOutput", true,
 			"microphoneInterfaceEvents", micInterfaceEvents,
 			"physicalInputMetadata", physicalInputMetadata,
 			"skipDelayedMedia", !writer.preserveQueuedMedia,
+			"timedMedia", writer.timedMedia,
 			"frameVersion", StreamFrameVersionV5)
 
 		go writer.Run()

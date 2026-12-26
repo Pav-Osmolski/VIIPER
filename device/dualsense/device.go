@@ -488,6 +488,9 @@ func (d *DualSense) GetDeviceSpecificArgs() map[string]any {
 	}
 	res["speakerInterfaceActive"] = speakerInterfaceActive
 	res["hapticsConverter"] = d.hapticsConverter
+	if d.hapticsConverter == sonyRearHapticsConverter && hostMediaClockAvailable() {
+		res["localMediaTiming"] = "media-qpc-v1"
+	}
 	speakerState := speakerTelemetry.snapshot()
 	res["speakerStreamActive"] = speakerState.Active
 	res["speakerPayloadsReceived"] = speakerState.ReceivedPayloads
