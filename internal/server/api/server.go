@@ -358,7 +358,8 @@ func (s *Server) handleConn(conn net.Conn, connCtx context.Context) {
 		buffered := &bufferedReadConn{
 			Conn: conn, reader: r,
 			preserveQueuedMedia: !protectedXbox && payload == "preserve-queued-media",
-			timedMedia:          !protectedXbox && payload == "media-qpc-v1",
+			timedMedia:          !protectedXbox && (payload == "media-qpc-v1" || payload == "media-qpc-io-v1"),
+			timedMediaIO:        !protectedXbox && payload == "media-qpc-io-v1",
 		}
 		var streamConn net.Conn = buffered
 		var xboxAdmission *XboxOneRegistrationAdmission
@@ -493,6 +494,11 @@ type bufferedReadConn struct {
 	reader              *bufio.Reader
 	preserveQueuedMedia bool
 	timedMedia          bool
+	timedMediaIO        bool
+}
+
+func (c *bufferedReadConn) VIIPERTimedMediaIO() bool {
+	return c.timedMediaIO && c.VIIPERTimedMedia()
 }
 
 // The host clock is comparable only within this computer.

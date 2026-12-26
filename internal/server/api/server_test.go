@@ -108,6 +108,9 @@ func TestAPIServer_QueuedMediaPreferenceIsPerStream(t *testing.T) {
 			if timed, ok := conn.(interface{ VIIPERTimedMedia() bool }); ok && timed.VIIPERTimedMedia() {
 				preserved |= 2
 			}
+			if ioTiming, ok := conn.(interface{ VIIPERTimedMediaIO() bool }); ok && ioTiming.VIIPERTimedMediaIO() {
+				preserved |= 4
+			}
 			_, err := conn.Write([]byte{preserved})
 			return err
 		})
@@ -118,6 +121,7 @@ func TestAPIServer_QueuedMediaPreferenceIsPerStream(t *testing.T) {
 		want   byte
 	}{
 		{"", 0}, {" preserve-queued-media", 1}, {" media-qpc-v1", 2},
+		{" media-qpc-io-v1", 6}, {" media-qpc-io-v1 preserve-queued-media", 0},
 		{" media-qpc-v2", 0}, {" media-qpc-v1 preserve-queued-media", 0}, {"", 0},
 	} {
 		conn, err := net.DialTimeout("tcp", apiServer.Addr(), time.Second)

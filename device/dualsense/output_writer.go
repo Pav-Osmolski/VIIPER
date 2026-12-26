@@ -141,6 +141,8 @@ type dualSenseOutputWriter struct {
 	conn                     net.Conn
 	preserveQueuedMedia      bool
 	timedMedia               bool
+	timedMediaIO             bool
+	previousMediaWrite       [12]byte
 	logger                   *slog.Logger
 	telemetry                *dualSenseSpeakerStreamTelemetry
 	control                  chan dualSenseOutputFrame
@@ -1083,6 +1085,9 @@ func (w *dualSenseOutputWriter) write(frame dualSenseOutputFrame) bool {
 	packetLength := StreamFrameHeaderSize + len(frame.payload)
 	if writeUs != 0 {
 		packetLength += 16
+		if w.timedMediaIO {
+			packetLength += len(w.previousMediaWrite)
+		}
 	}
 	if packetLength-StreamFrameHeaderSize > int(^uint16(0)) {
 		return false
@@ -1104,6 +1109,11 @@ func (w *dualSenseOutputWriter) write(frame dualSenseOutputFrame) bool {
 	if writeUs != 0 {
 		binary.LittleEndian.PutUint64(payload[len(frame.payload):], frame.queuedUs)
 		binary.LittleEndian.PutUint64(payload[len(frame.payload)+8:], writeUs)
+		if w.timedMediaIO {
+			// Report completion on the following timed packet. Never infer a
+			// write duration from the receiver's clock or insert another write.
+			copy(payload[len(frame.payload)+16:], w.previousMediaWrite[:])
+		}
 	}
 	binary.LittleEndian.PutUint16(header[6:8], uint16(len(payload)))
 	binary.LittleEndian.PutUint32(header[8:12], w.sequence)
@@ -1112,6 +1122,10 @@ func (w *dualSenseOutputWriter) write(frame dualSenseOutputFrame) bool {
 		framedStreamCRC(header[4:12], payload))
 
 	remaining := w.packet
+	var beforeWrite uint64
+	if writeUs != 0 && w.timedMediaIO {
+		beforeWrite, _ = controllerfeedback.HostMonotonicMicroseconds()
+	}
 	for len(remaining) > 0 {
 		n, err := w.conn.Write(remaining)
 		if err != nil || n <= 0 {
@@ -1120,7 +1134,23 @@ func (w *dualSenseOutputWriter) write(frame dualSenseOutputFrame) bool {
 		}
 		remaining = remaining[n:]
 	}
+	if writeUs != 0 && w.timedMediaIO {
+		done, _ := controllerfeedback.HostMonotonicMicroseconds()
+		w.previousMediaWrite = completedMediaTiming(w.sequence-1, writeUs, beforeWrite, done)
+	}
 	return true
+}
+
+// A zero second word means no measurement. A genuine zero-microsecond
+// preparation and sequence zero are both valid, including after wrap.
+func completedMediaTiming(sequence uint32, stamp, start, end uint64) (record [12]byte) {
+	if stamp == 0 || start < stamp || end < start || start-stamp >= 1<<31 || end-start >= 1<<31 {
+		return
+	}
+	binary.LittleEndian.PutUint32(record[:4], sequence)
+	binary.LittleEndian.PutUint32(record[4:8], uint32(start-stamp)+1)
+	binary.LittleEndian.PutUint32(record[8:12], uint32(end-start))
+	return
 }
 
 func (w *dualSenseOutputWriter) release(frame dualSenseOutputFrame) {
