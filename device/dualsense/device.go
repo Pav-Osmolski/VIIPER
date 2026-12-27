@@ -120,6 +120,12 @@ type DualSense struct {
 	speakerStreamTelemetry              *dualSenseSpeakerStreamTelemetry
 	speakerInterfaceActive              bool
 	speakerMediaGeneration              uint64
+	playbackHistory                     playbackHistory
+	speakerInterfaceStarts              uint64
+	speakerInterfaceStops               uint64
+	speakerPipeResets                   uint64
+	speakerTransfers                    uint64
+	speakerTransferBytes                uint64
 	microphoneInterfaceActive           bool
 	microphoneInterfaceState            atomic.Bool
 	microphoneInterfaceEvents           [microphoneInterfaceEventCapacity]microphoneInterfaceEvent
@@ -472,6 +478,9 @@ func (d *DualSense) GetDeviceSpecificArgs() map[string]any {
 	d.mediaMu.Lock()
 	speakerInterfaceActive := d.speakerInterfaceActive
 	speakerTelemetry := d.speakerStreamTelemetry
+	generation, starts, stops := d.speakerMediaGeneration, d.speakerInterfaceStarts, d.speakerInterfaceStops
+	resets, transfers, transferBytes := d.speakerPipeResets, d.speakerTransfers, d.speakerTransferBytes
+	history := d.playbackHistory
 	d.mediaMu.Unlock()
 	d.microphoneMu.Lock()
 	microphoneInterfaceActive := d.microphoneInterfaceActive
@@ -487,10 +496,26 @@ func (d *DualSense) GetDeviceSpecificArgs() map[string]any {
 		return map[string]any{}
 	}
 	res["speakerInterfaceActive"] = speakerInterfaceActive
+	// These counters span the lifetime of this virtual device, including
+	// repeated selections of the same alternate setting. A reset can drop
+	// partial PCM before there is a complete report to count in the writer.
+	res["speakerMediaGeneration"] = generation
+	res["speakerInterfaceStarts"] = starts
+	res["speakerInterfaceStops"] = stops
+	res["speakerPipeResets"] = resets
+	res["speakerTransfers"] = transfers
+	res["speakerTransferBytes"] = transferBytes
 	res["hapticsConverter"] = d.hapticsConverter
 	if d.hapticsConverter == sonyRearHapticsConverter && hostMediaClockAvailable() {
 		res["localMediaTiming"] = "media-qpc-v1"
 		res["localMediaIO"] = "media-qpc-io-v1"
+		res["localMixedIO"] = "media-qpc-mixed-v1"
+		res["speakerEventCount"] = history.count
+		res["speakerEvents"] = history.snapshot()
+		history.restarts.describe(res)
+		if speakerTelemetry != nil {
+			speakerTelemetry.pressure.describe(res)
+		}
 	}
 	speakerState := speakerTelemetry.snapshot()
 	res["speakerStreamActive"] = speakerState.Active
@@ -615,7 +640,17 @@ func (d *DualSense) SetInterfaceAltSetting(iface, alt uint8) {
 	switch iface {
 	case InterfaceHapticsAudio:
 		d.speakerInterfaceActive = alt != 0
+		if d.speakerInterfaceActive {
+			d.speakerInterfaceStarts++
+		} else {
+			d.speakerInterfaceStops++
+		}
 		speakerGeneration = d.resetSpeakerAudioLocked()
+		if d.speakerInterfaceActive {
+			d.notePlayback(playbackStart, 0)
+		} else {
+			d.notePlayback(playbackStop, 0)
+		}
 	}
 	d.mediaMu.Unlock()
 	var resetSpeaker func()
@@ -649,7 +684,9 @@ func (d *DualSense) ResetEndpoint(endpoint uint8) {
 		return
 	}
 	d.mediaMu.Lock()
+	d.speakerPipeResets++
 	speakerGeneration := d.resetSpeakerAudioLocked()
+	d.notePlayback(playbackPipeReset, 0)
 	d.mediaMu.Unlock()
 	var resetSpeaker func()
 	var resetTransportSpeaker func(uint64)
@@ -667,6 +704,7 @@ func (d *DualSense) ResetEndpoint(endpoint uint8) {
 }
 
 func (d *DualSense) resetSpeakerAudioLocked() uint64 {
+	d.playbackHistory.lastTransfer = time.Time{}
 	d.speakerMediaGeneration++
 	if d.speakerMediaGeneration == 0 {
 		d.speakerMediaGeneration = 1
@@ -1002,6 +1040,20 @@ func (d *DualSense) handleHapticsAudioOutGeneration(out []byte,
 		d.mediaMu.Unlock()
 		return false
 	}
+	if d.hapticsConverter == sonyRearHapticsConverter {
+		// Run under mediaMu. Transfer timing is independent of the TCP writer.
+		prev := d.playbackHistory.lastTransfer
+		if prev.IsZero() {
+			d.notePlayback(playbackFirst, 0)
+		} else if gap := receivedAt.Sub(prev); gap >= 40*time.Millisecond {
+			d.notePlayback(playbackGap, uint64(gap.Microseconds()))
+		}
+		if prev.Before(receivedAt) {
+			d.playbackHistory.lastTransfer = receivedAt
+		}
+	}
+	d.speakerTransfers++
+	d.speakerTransferBytes += uint64(len(out))
 	processed, lease := d.speakerAudioFeature.applyPCM(out, USBHapticsAudioChannels)
 	d.mediaMu.Unlock()
 	defer lease.release()

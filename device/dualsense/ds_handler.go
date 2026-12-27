@@ -177,6 +177,9 @@ func dualSenseV5StreamHandler(deviceName string,
 		if detailed, ok := conn.(interface{ VIIPERTimedMediaIO() bool }); ok {
 			writer.timedMediaIO = writer.timedMedia && detailed.VIIPERTimedMediaIO()
 		}
+		if mixed, ok := conn.(interface{ VIIPERTimedMixedIO() bool }); ok {
+			writer.timedMixedIO = writer.timedMediaIO && mixed.VIIPERTimedMixedIO()
+		}
 		logger.Info(deviceName+" V5 stream configured",
 			"microphoneInput", true,
 			"speakerOutput", true,
@@ -185,6 +188,7 @@ func dualSenseV5StreamHandler(deviceName string,
 			"skipDelayedMedia", !writer.preserveQueuedMedia,
 			"timedMedia", writer.timedMedia,
 			"timedMediaIO", writer.timedMediaIO,
+			"timedMixedIO", writer.timedMixedIO,
 			"frameVersion", StreamFrameVersionV5)
 
 		go writer.Run()
