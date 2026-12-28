@@ -25,6 +25,7 @@ const (
 )
 
 type dualSenseSpeakerStreamTelemetry struct {
+	measureUntimed               bool
 	pressure                     outputPressure
 	receivedPayloads             atomic.Uint64
 	receivedBytes                atomic.Uint64
@@ -371,6 +372,8 @@ func (w *dualSenseOutputWriter) enqueueOutputState(frameType byte,
 	}
 	if realtime && !w.preserveQueuedMedia {
 		w.markMedia(&frame)
+	} else if !realtime && w.timedMixedIO {
+		frame.queuedUs, _ = controllerfeedback.HostMonotonicMicroseconds()
 	}
 	if !w.enqueueFrameLocked(queue, frame) {
 		w.release(frame)
@@ -417,6 +420,9 @@ func (w *dualSenseOutputWriter) enqueueLatestOutputState(feedback OutputState) b
 		frameType: StreamFrameOutputState,
 		payload:   buffer,
 		pool:      dualSenseOutputPoolLatest,
+	}
+	if w.timedMixedIO {
+		frame.queuedUs, _ = controllerfeedback.HostMonotonicMicroseconds()
 	}
 	w.latestOutput = frame
 	w.hasLatestOutput = true
@@ -1172,11 +1178,20 @@ func (w *dualSenseOutputWriter) write(frame dualSenseOutputFrame) bool {
 		done, _ := controllerfeedback.HostMonotonicMicroseconds()
 		w.previousMediaWrite = completedMediaTiming(w.sequence-1, writeUs, beforeWrite, done)
 		if w.timedMixedIO {
+			if frame.frameType == StreamFrameAtomicAudioHaptics && w.telemetry != nil {
+				w.telemetry.pressure.sent.observe(done, w.sequence-1, frame.payload)
+			}
 			w.controlWrites = controlWriteWindow{}
 		}
+	} else if frame.frameType == StreamFrameAtomicAudioHaptics && w.telemetry != nil && w.telemetry.measureUntimed {
+		done, _ := controllerfeedback.HostMonotonicMicroseconds()
+		w.telemetry.pressure.sent.observe(done, w.sequence-1, frame.payload)
 	} else if measureControl {
 		done, _ := controllerfeedback.HostMonotonicMicroseconds()
 		w.controlWrites.observe(w.sequence-1, beforeWrite, done)
+		if w.telemetry != nil {
+			w.telemetry.pressure.controls.observe(frame.queuedUs, beforeWrite, done, frame.pool == dualSenseOutputPoolControl)
+		}
 	}
 	return true
 }

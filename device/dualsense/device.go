@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Alia5/VIIPER/controllerfeedback"
 	"github.com/Alia5/VIIPER/device"
 	"github.com/Alia5/VIIPER/device/internal/microphonebuffer"
 	"github.com/Alia5/VIIPER/internal/inputpresentation"
@@ -101,6 +102,7 @@ type DualSense struct {
 	hapticsPCM                          [BluetoothHapticsSampleSize / 2 * USBHapticsAudioDownsample * USBHapticsAudioFrameSize]byte
 	hapticsPCMLength                    int
 	hapticsConverter                    string
+	playbackDiagnostics                 bool
 	sonyRear                            sonyRearResampler
 	sonyRearSample                      [BluetoothHapticsSampleSize]byte
 	sonyRearSampleLength                int
@@ -121,6 +123,7 @@ type DualSense struct {
 	speakerInterfaceActive              bool
 	speakerMediaGeneration              uint64
 	playbackHistory                     playbackHistory
+	playbackSink                        playbackSink
 	speakerInterfaceStarts              uint64
 	speakerInterfaceStops               uint64
 	speakerPipeResets                   uint64
@@ -157,6 +160,7 @@ func NewEdge(o *device.CreateOptions) (*DualSense, error) {
 
 func new(o *device.CreateOptions, edge bool) (*DualSense, error) {
 	hapticsConverter := legacyRearHapticsConverter
+	playbackDiagnostics := false
 	metaState := &MetaState{
 		SerialNumber:       DefaultSerialNumberDS,
 		MACAddress:         DefaultMACAddressDS,
@@ -179,6 +183,7 @@ func new(o *device.CreateOptions, edge bool) (*DualSense, error) {
 			return nil, fmt.Errorf("invalid JSON payload: %w", err)
 		}
 		hapticsConverter, err = selectRearHapticsConverter(newMeta.HapticsConverter, false)
+		playbackDiagnostics = newMeta.PlaybackDiagnostics && hostMediaClockAvailable()
 		if err != nil {
 			return nil, err
 		}
@@ -210,6 +215,7 @@ func new(o *device.CreateOptions, edge bool) (*DualSense, error) {
 
 	d := &DualSense{
 		hapticsConverter:       hapticsConverter,
+		playbackDiagnostics:    playbackDiagnostics,
 		deviceType:             DeviceTypeCombinedAudioDuplexV5,
 		descriptor:             makeDescriptor(edge),
 		metaState:              metaState,
@@ -225,6 +231,9 @@ func new(o *device.CreateOptions, edge bool) (*DualSense, error) {
 		microphoneSignal:       make(chan struct{}, 1),
 		mediaReportFree:        make(chan *pendingBluetoothHapticsReport, 4),
 		speakerMediaGeneration: 1,
+	}
+	if d.measuresPlayback() {
+		d.playbackHistory.open.created, _ = controllerfeedback.HostMonotonicMicroseconds()
 	}
 	for index := range d.mediaReportSlots {
 		d.mediaReportFree <- &d.mediaReportSlots[index]
@@ -321,6 +330,7 @@ func (d *DualSense) setV5OutputCallbacks(streamGeneration uint64,
 			d.transportRealtimeHapticsFunc = nil
 			d.transportSpeakerResetFunc = nil
 			d.outputCallbackGeneration = 0
+			d.markPlaybackSink(false)
 		}
 		d.callbackMu.Unlock()
 		return
@@ -330,6 +340,7 @@ func (d *DualSense) setV5OutputCallbacks(streamGeneration uint64,
 	d.transportRealtimeHapticsFunc = realtimeHaptics
 	d.transportSpeakerResetFunc = resetSpeaker
 	d.outputCallbackGeneration = streamGeneration
+	d.markPlaybackSink(atomicAudio != nil)
 	d.callbackMu.Unlock()
 }
 
@@ -344,7 +355,7 @@ func (d *DualSense) currentSpeakerMediaGeneration() uint64 {
 // older writer can therefore finish a callback without changing the state
 // exposed for a replacement connection.
 func (d *DualSense) beginSpeakerStream() *dualSenseSpeakerStreamTelemetry {
-	telemetry := &dualSenseSpeakerStreamTelemetry{}
+	telemetry := &dualSenseSpeakerStreamTelemetry{measureUntimed: d.playbackDiagnostics}
 	d.mediaMu.Lock()
 	d.speakerStreamTelemetry = telemetry
 	d.mediaMu.Unlock()
@@ -510,9 +521,17 @@ func (d *DualSense) GetDeviceSpecificArgs() map[string]any {
 		res["localMediaTiming"] = "media-qpc-v1"
 		res["localMediaIO"] = "media-qpc-io-v1"
 		res["localMixedIO"] = "media-qpc-mixed-v1"
+	}
+	if d.playbackDiagnostics {
+		res["playbackDiagnostics"] = true
+	}
+	if d.playbackDiagnostics || (d.hapticsConverter == sonyRearHapticsConverter && hostMediaClockAvailable()) {
 		res["speakerEventCount"] = history.count
 		res["speakerEvents"] = history.snapshot()
 		history.restarts.describe(res)
+		history.open.describe(res, d.playbackSink.first.Load())
+		res["speakerCallbackBindings"] = d.playbackSink.bindings.Load()
+		res["speakerUsbLevels"] = history.levels.snapshot()
 		if speakerTelemetry != nil {
 			speakerTelemetry.pressure.describe(res)
 		}
@@ -646,6 +665,11 @@ func (d *DualSense) SetInterfaceAltSetting(iface, alt uint8) {
 			d.speakerInterfaceStops++
 		}
 		speakerGeneration = d.resetSpeakerAudioLocked()
+		if d.measuresPlayback() {
+			if us, ok := controllerfeedback.HostMonotonicMicroseconds(); ok {
+				d.playbackHistory.open.selectAlt(us, uint64(alt), speakerGeneration, d.playbackSink.attached.Load())
+			}
+		}
 		if d.speakerInterfaceActive {
 			d.notePlayback(playbackStart, 0)
 		} else {
@@ -687,6 +711,9 @@ func (d *DualSense) ResetEndpoint(endpoint uint8) {
 	d.speakerPipeResets++
 	speakerGeneration := d.resetSpeakerAudioLocked()
 	d.notePlayback(playbackPipeReset, 0)
+	if d.playbackHistory.open.waiting != 0 {
+		d.playbackHistory.open.waiting = speakerGeneration
+	}
 	d.mediaMu.Unlock()
 	var resetSpeaker func()
 	var resetTransportSpeaker func(uint64)
@@ -1040,8 +1067,12 @@ func (d *DualSense) handleHapticsAudioOutGeneration(out []byte,
 		d.mediaMu.Unlock()
 		return false
 	}
-	if d.hapticsConverter == sonyRearHapticsConverter {
+	if d.playbackDiagnostics || d.hapticsConverter == sonyRearHapticsConverter {
 		// Run under mediaMu. Transfer timing is independent of the TCP writer.
+		if us, ok := controllerfeedback.HostMonotonicMicroseconds(); ok {
+			d.playbackHistory.open.transfer(us, generation, len(out), d.playbackSink.attached.Load())
+			d.playbackHistory.levels.observe(us, generation, out)
+		}
 		prev := d.playbackHistory.lastTransfer
 		if prev.IsZero() {
 			d.notePlayback(playbackFirst, 0)

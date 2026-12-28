@@ -20,6 +20,8 @@ const (
 // microseconds]. Copy this fixed ring under mediaMu and encode it off the USB
 // path. No controller identity, PCM or game data is stored.
 type playbackHistory struct {
+	open         playbackOpen
+	levels       usbLevels
 	events       [64][4]uint64
 	count        uint64
 	lastTransfer time.Time
@@ -27,7 +29,7 @@ type playbackHistory struct {
 }
 
 func (d *DualSense) notePlayback(reason, gap uint64) {
-	if d.hapticsConverter != sonyRearHapticsConverter {
+	if !d.playbackDiagnostics && d.hapticsConverter != sonyRearHapticsConverter {
 		return
 	}
 	if now, ok := controllerfeedback.HostMonotonicMicroseconds(); ok {
@@ -52,10 +54,17 @@ func (h *playbackHistory) snapshot() [][4]uint64 {
 }
 
 type outputPressure struct {
+	controls                                                                         controlHistory
+	sent                                                                             sentLevels
 	expired, catchup, stalls, slowestUS, resetTimeouts, controlHigh, controlRejected atomic.Uint64
 }
 
 func (p *outputPressure) describe(out map[string]any) {
+	out["speakerSentLevels"] = p.sent.snapshot()
+	if rows, peaks := p.controls.snapshot(); len(rows) != 0 {
+		out["speakerControlWindows"] = rows
+		out["speakerControlPeaks"] = peaks
+	}
 	out["speakerExpiredMedia"] = p.expired.Load()
 	out["speakerRecoveryRetired"] = p.catchup.Load()
 	out["speakerWriterStalls"] = p.stalls.Load()
