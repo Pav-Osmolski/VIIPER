@@ -61,9 +61,10 @@ type outputPressure struct {
 
 func (p *outputPressure) describe(out map[string]any) {
 	out["speakerSentLevels"] = p.sent.snapshot()
-	if rows, peaks := p.controls.snapshot(); len(rows) != 0 {
+	if rows, peaks, bursts := p.controls.snapshot(); len(rows) != 0 {
 		out["speakerControlWindows"] = rows
 		out["speakerControlPeaks"] = peaks
+		out["speakerControlBursts"] = bursts
 	}
 	out["speakerExpiredMedia"] = p.expired.Load()
 	out["speakerRecoveryRetired"] = p.catchup.Load()
