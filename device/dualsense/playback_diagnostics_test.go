@@ -4,10 +4,93 @@ import (
 	"bytes"
 	"net"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Alia5/VIIPER/device"
 )
+
+// During a 76.702 ms Bluetooth submission gap in issue #164 the receiver
+// still read eight front, eight rear and fifteen control packets. Compare
+// that case with a reader that stops draining the mixed stream for the same
+// interval. Both are below the media recovery threshold.
+func TestMixedWriterDistinguishesDownstreamGapFromBlockedStream(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		readDelay time.Duration
+	}{
+		{"downstream-only", 0},
+		{"blocked-stream", 76_702 * time.Microsecond},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				server, client := net.Pipe()
+				defer client.Close()
+				w := newDualSenseOutputWriter(server, nil, nil)
+				w.timedMedia, w.timedMediaIO, w.timedMixedIO = true, true, true
+				go w.Run()
+				defer w.Stop()
+				if err := client.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+					t.Fatal(err)
+				}
+
+				// Generate media every 10 ms and controls every 5 ms even
+				// when the first net.Pipe write is blocked by the reader.
+				go func() {
+					for i := range 15 {
+						if i > 0 {
+							time.Sleep(5 * time.Millisecond)
+						}
+						feedback, pcm := testV5Media(byte(i))
+						if i%2 == 0 {
+							w.EnqueueRealtimeHaptics(feedback)
+							w.EnqueueAtomicAudioHaptics(feedback, pcm)
+						}
+						w.EnqueueControl(StreamFrameOutputState, feedback)
+					}
+				}()
+
+				time.Sleep(tc.readDelay)
+				var rear, front, controls int
+				for range 8 + 8 + 15 {
+					h, body := readDualSenseOutputFrame(t, client)
+					switch h[5] {
+					case StreamFrameTimedRealtimeHaptics, StreamFrameRealtimeHaptics:
+						rear++
+					case StreamFrameTimedAudioHaptics, StreamFrameAtomicAudioHaptics:
+						front++
+					case StreamFrameOutputState:
+						if body[0] != byte(controls) {
+							t.Fatalf("command %d arrived out of order", controls)
+						}
+						controls++
+					default:
+						t.Fatalf("unexpected frame type %#x", h[5])
+					}
+				}
+
+				if rear != 8 || front != 8 || controls != 15 {
+					t.Fatalf("received rear=%d front=%d controls=%d", rear, front, controls)
+				}
+
+				// synctest controls Go's writer clock, not the Windows QPC
+				// embedded in the frame. Inspect cumulative diagnostics here.
+				synctest.Wait()
+				wantMax := uint64(tc.readDelay.Microseconds())
+				snapshot := map[string]any{}
+				w.telemetry.pressure.describe(snapshot)
+				if got := snapshot["speakerMaxWriteUS"]; got != wantMax {
+					t.Fatalf("speakerMaxWriteUS=%v, want %d", got, wantMax)
+				}
+				for _, key := range []string{"speakerWriterStalls", "speakerExpiredMedia", "speakerRecoveryRetired"} {
+					if got := snapshot[key]; got != uint64(0) {
+						t.Fatalf("%s=%v, want 0", key, got)
+					}
+				}
+			})
+		})
+	}
+}
 
 func TestPlaybackHistoryWrapAndTransferBoundaries(t *testing.T) {
 	var h playbackHistory
