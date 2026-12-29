@@ -26,7 +26,7 @@ func (s *Server) handleUrbStream(conn net.Conn, dev usb.Device) error {
 	}
 	s.setDeviceConfiguration(dev, initialConfiguration)
 	defer func() {
-		s.resetInterfaceAlts(dev)
+		s.resetInterfaceAlts(dev, usb.InterfaceResetDisconnect)
 		s.clearDeviceConfiguration(dev)
 	}()
 

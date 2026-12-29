@@ -123,6 +123,7 @@ type DualSense struct {
 	speakerInterfaceActive              bool
 	speakerMediaGeneration              uint64
 	playbackHistory                     playbackHistory
+	playbackRequests                    *playbackRequests
 	playbackSink                        playbackSink
 	speakerInterfaceStarts              uint64
 	speakerInterfaceStops               uint64
@@ -233,7 +234,10 @@ func new(o *device.CreateOptions, edge bool) (*DualSense, error) {
 		speakerMediaGeneration: 1,
 	}
 	if d.measuresPlayback() {
-		d.playbackHistory.open.created, _ = controllerfeedback.HostMonotonicMicroseconds()
+		if us, ok := controllerfeedback.HostMonotonicMicroseconds(); ok {
+			d.playbackHistory.open.created = us
+			d.playbackRequests = &playbackRequests{}
+		}
 	}
 	for index := range d.mediaReportSlots {
 		d.mediaReportFree <- &d.mediaReportSlots[index]
@@ -483,6 +487,7 @@ func (d *DualSense) GetDescriptor() *usb.Descriptor {
 
 func (d *DualSense) GetDeviceSpecificArgs() map[string]any {
 	var res map[string]any
+	var requests playbackRequests
 	d.metaMu.Lock()
 	meta := *d.metaState
 	d.metaMu.Unlock()
@@ -492,6 +497,9 @@ func (d *DualSense) GetDeviceSpecificArgs() map[string]any {
 	generation, starts, stops := d.speakerMediaGeneration, d.speakerInterfaceStarts, d.speakerInterfaceStops
 	resets, transfers, transferBytes := d.speakerPipeResets, d.speakerTransfers, d.speakerTransferBytes
 	history := d.playbackHistory
+	if d.playbackRequests != nil {
+		requests = *d.playbackRequests
+	}
 	d.mediaMu.Unlock()
 	d.microphoneMu.Lock()
 	microphoneInterfaceActive := d.microphoneInterfaceActive
@@ -528,6 +536,7 @@ func (d *DualSense) GetDeviceSpecificArgs() map[string]any {
 	if d.playbackDiagnostics || (d.hapticsConverter == sonyRearHapticsConverter && hostMediaClockAvailable()) {
 		res["speakerEventCount"] = history.count
 		res["speakerEvents"] = history.snapshot()
+		requests.describe(res)
 		history.restarts.describe(res)
 		history.open.describe(res, d.playbackSink.first.Load())
 		res["speakerCallbackBindings"] = d.playbackSink.bindings.Load()
@@ -628,6 +637,14 @@ func (d *DualSense) GetMicrophoneInterfaceStatus() map[string]any {
 }
 
 func (d *DualSense) SetInterfaceAltSetting(iface, alt uint8) {
+	d.setInterfaceAltSetting(iface, alt, 0)
+}
+
+func (d *DualSense) ResetInterfaceAltSetting(iface uint8, reason usb.InterfaceResetReason) {
+	d.setInterfaceAltSetting(iface, 0, reason)
+}
+
+func (d *DualSense) setInterfaceAltSetting(iface, alt uint8, reason usb.InterfaceResetReason) {
 	if iface == InterfaceMicrophone {
 		microphoneActive := alt != 0
 		d.microphoneMu.Lock()
@@ -658,6 +675,7 @@ func (d *DualSense) SetInterfaceAltSetting(iface, alt uint8) {
 	var speakerGeneration uint64
 	switch iface {
 	case InterfaceHapticsAudio:
+		wasActive := d.speakerInterfaceActive
 		d.speakerInterfaceActive = alt != 0
 		if d.speakerInterfaceActive {
 			d.speakerInterfaceStarts++
@@ -668,12 +686,13 @@ func (d *DualSense) SetInterfaceAltSetting(iface, alt uint8) {
 		if d.measuresPlayback() {
 			if us, ok := controllerfeedback.HostMonotonicMicroseconds(); ok {
 				d.playbackHistory.open.selectAlt(us, uint64(alt), speakerGeneration, d.playbackSink.attached.Load())
+				d.playbackRequests.selectAlt(us, speakerGeneration, wasActive, d.speakerInterfaceActive, reason)
+				event := uint64(playbackStop)
+				if d.speakerInterfaceActive {
+					event = playbackStart
+				}
+				d.playbackHistory.record(us, event, speakerGeneration, 0)
 			}
-		}
-		if d.speakerInterfaceActive {
-			d.notePlayback(playbackStart, 0)
-		} else {
-			d.notePlayback(playbackStop, 0)
 		}
 	}
 	d.mediaMu.Unlock()
@@ -710,7 +729,12 @@ func (d *DualSense) ResetEndpoint(endpoint uint8) {
 	d.mediaMu.Lock()
 	d.speakerPipeResets++
 	speakerGeneration := d.resetSpeakerAudioLocked()
-	d.notePlayback(playbackPipeReset, 0)
+	if d.measuresPlayback() {
+		if us, ok := controllerfeedback.HostMonotonicMicroseconds(); ok {
+			d.playbackRequests.record(us, requestClearHalt, speakerGeneration)
+			d.playbackHistory.record(us, playbackPipeReset, speakerGeneration, 0)
+		}
+	}
 	if d.playbackHistory.open.waiting != 0 {
 		d.playbackHistory.open.waiting = speakerGeneration
 	}

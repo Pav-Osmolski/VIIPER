@@ -188,6 +188,38 @@ func TestProcessSubmitTracksInterfaceAlternateSetting(t *testing.T) {
 	assert.Equal(t, [][2]uint8{{2, 1}, {2, 0}}, dev.altEvents)
 }
 
+type playbackRequestDevice struct {
+	*altSettingTestDevice
+	resets []usbdesc.InterfaceResetReason
+}
+
+func (d *playbackRequestDevice) ResetInterfaceAltSetting(iface uint8, reason usbdesc.InterfaceResetReason) {
+	d.resets = append(d.resets, reason)
+	d.SetInterfaceAltSetting(iface, 0)
+}
+
+func TestPlaybackRequestSourceSeparation(t *testing.T) {
+	dev := &playbackRequestDevice{altSettingTestDevice: &altSettingTestDevice{desc: &usbdesc.Descriptor{
+		Interfaces: []usbdesc.InterfaceConfig{
+			{Descriptor: usbdesc.InterfaceDescriptor{BInterfaceNumber: 1}},
+			{Descriptor: usbdesc.InterfaceDescriptor{BInterfaceNumber: 1, BAlternateSetting: 1}},
+		},
+	}}}
+	server := New(ServerConfig{}, nil, nil)
+	for _, alt := range []byte{1, 2, 0} {
+		server.processSubmit(t.Context(), dev, 0, 0, []byte{1, usbReqSetInterface, alt, 0, 1, 0, 0, 0}, nil)
+	}
+	require.Equal(t, [][2]uint8{{1, 1}, {1, 0}}, dev.altEvents, "unsupported alternate must be ignored")
+	require.Empty(t, dev.resets)
+	server.processSubmit(t.Context(), dev, 0, 0, []byte{0, usbReqSetConfiguration, 1, 0, 0, 0, 0, 0}, nil)
+	host, conn := net.Pipe()
+	defer conn.Close()
+	require.NoError(t, host.Close())
+	_ = server.handleUrbStream(conn, dev)
+	require.Equal(t, []usbdesc.InterfaceResetReason{usbdesc.InterfaceResetConfiguration, usbdesc.InterfaceResetDisconnect}, dev.resets)
+	require.Equal(t, [][2]uint8{{1, 1}, {1, 0}, {1, 0}, {1, 0}}, dev.altEvents, "one reset per interface")
+}
+
 func TestProcessSubmitTracksDescriptorConfigurationValue(t *testing.T) {
 	desc := &usbdesc.Descriptor{
 		Configuration: usbdesc.ConfigurationDescriptor{
