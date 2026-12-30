@@ -182,6 +182,25 @@ The combined carrier keeps state and media on one presentation clock. The
 physical-controller bridge supplies the encoded speaker lane and forwards it
 using its V5 transport.
 
+### Local feedback timing and playback history
+
+Starting with VIIPER 0.1.26, a V5 client on the same Windows PC can request
+feedback timing over loopback. With `media-qpc-v1`, timed frames `0x86`
+(audio and haptics) and `0x87` (real-time haptics) include the queue and
+write timestamps in microseconds on the host's performance counter clock.
+`media-qpc-io-v1` also reports the previous timed write.
+`media-qpc-mixed-v1` adds a summary of intervening control writes.
+Clients that omit the request keep the original frame formats.
+
+A client can request playback history with `playbackDiagnostics` when it
+creates the device. VIIPER records USB interface transitions separately
+from resets, repeated selections and disconnects. It preserves the first
+burst of rapid playback restarts even as newer events enter the history.
+DS4Windows can compare this history with Windows audio sessions to identify
+a game that still has the physical controller open. These timestamps end
+at the PC. Measuring when a controller actually vibrates requires a
+separate observation at the controller.
+
 ### DualSense Edge configuration boundary
 
 Edge USB output `0x02` has 64 bytes including its report ID. Ordinary effects

@@ -3,6 +3,7 @@
 package controllerfeedback
 
 import (
+	"syscall"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -24,7 +25,9 @@ func HostMonotonicMicroseconds() (uint64, bool) {
 		return 0, false
 	}
 	var counter int64
-	result, _, _ := queryPerformanceCounter.Call(
+	// Sample the same QPC as before without making the counter and the
+	// argument slice escape to the heap on each media timestamp.
+	result, _, _ := syscall.SyscallN(queryPerformanceCounter.Addr(),
 		uintptr(unsafe.Pointer(&counter)))
 	if result == 0 || counter < 0 {
 		return 0, false

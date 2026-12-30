@@ -284,6 +284,21 @@ type InterfaceAltSettingDevice interface {
 	SetInterfaceAltSetting(iface, alt uint8)
 }
 
+// InterfaceAltResetDevice can distinguish a return to alternate setting zero
+// during configuration or disconnect from an explicit SET_INTERFACE request.
+// It receives one callback instead of SetInterfaceAltSetting(iface, 0).
+type InterfaceAltResetDevice interface {
+	InterfaceAltSettingDevice
+	ResetInterfaceAltSetting(iface uint8, reason InterfaceResetReason)
+}
+
+type InterfaceResetReason uint8
+
+const (
+	InterfaceResetConfiguration InterfaceResetReason = iota + 1
+	InterfaceResetDisconnect
+)
+
 // EndpointResetDevice is notified after the host clears the halt feature on a
 // known endpoint. Windows uses this standard request as part of pipe reset and
 // audio stream teardown even for virtual isochronous endpoints.

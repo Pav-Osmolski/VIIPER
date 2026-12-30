@@ -109,6 +109,10 @@ const (
 	// that understand this lane can remove up to one speaker interval of host
 	// latency.
 	StreamFrameRealtimeHaptics = 0x84
+	// Opt-in v5 output only. The ordinary payload precedes two CRC-covered
+	// uint64 LE Windows QPC times in microseconds (enqueue and write).
+	StreamFrameTimedAudioHaptics    = 0x86
+	StreamFrameTimedRealtimeHaptics = 0x87
 	// StreamFrameMicrophoneInterfaceState is an ordered lifecycle event. Its
 	// payload is one active byte followed by the little-endian uint64 stream
 	// generation established when this V5 connection attached.

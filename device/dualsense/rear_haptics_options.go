@@ -12,7 +12,8 @@ const (
 // the virtual device. Omission preserves every existing client's rear format.
 type dualSenseCreateState struct {
 	MetaState
-	HapticsConverter string `json:"hapticsConverter,omitempty"`
+	HapticsConverter    string `json:"hapticsConverter,omitempty"`
+	PlaybackDiagnostics bool   `json:"playbackDiagnostics,omitempty"`
 }
 
 func selectRearHapticsConverter(requested string, gamepadOnly bool) (string, error) {

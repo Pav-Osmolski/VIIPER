@@ -2618,7 +2618,7 @@ func (s *Server) processSubmitWithLifecycle(
 				if observer, ok := dev.(usb.ConfigurationObserver); ok {
 					observer.USBConfigurationChanged(lifecycle.configurationValue)
 				}
-				s.resetInterfaceAlts(dev)
+				s.resetInterfaceAlts(dev, usb.InterfaceResetConfiguration)
 			}
 		}
 		return nil
@@ -2975,14 +2975,19 @@ func (s *Server) notifyInterfaceAlt(dev usb.Device, iface, alt uint8) {
 	}
 }
 
-func (s *Server) notifyInterfaceAltsCleared(dev usb.Device) {
+func (s *Server) notifyInterfaceAltsCleared(dev usb.Device, reason usb.InterfaceResetReason) {
 	notifier, ok := dev.(usb.InterfaceAltSettingDevice)
 	if !ok {
 		return
 	}
 
+	resetter, detailed := dev.(usb.InterfaceAltResetDevice)
 	for _, iface := range descriptorInterfaceNumbers(dev.GetDescriptor()) {
-		notifier.SetInterfaceAltSetting(iface, 0)
+		if detailed {
+			resetter.ResetInterfaceAltSetting(iface, reason)
+		} else {
+			notifier.SetInterfaceAltSetting(iface, 0)
+		}
 	}
 }
 
@@ -3018,7 +3023,7 @@ func (s *Server) clearInterfaceAlt(dev usb.Device) {
 	delete(s.alts, dev)
 }
 
-func (s *Server) resetInterfaceAlts(dev usb.Device) {
+func (s *Server) resetInterfaceAlts(dev usb.Device, reason usb.InterfaceResetReason) {
 	s.clearInterfaceAlt(dev)
-	s.notifyInterfaceAltsCleared(dev)
+	s.notifyInterfaceAltsCleared(dev, reason)
 }

@@ -5,6 +5,12 @@ Historical entries retain their original release links. [Alia5/VIIPER](https://g
 has its own release history. DS4Windows users should use the backend included
 with their DS4Windows release.
 
+## [0.1.26](https://github.com/Pav-Osmolski/VIIPER/releases/tag/v0.1.26) - 2026-12-30
+
+- Give DS4Windows timing information for DualSense audio and haptics, from the VIIPER queue to the local connection. Clients opt in on loopback. Existing clients keep their original packet format. Thanks to [@Julinkk](https://github.com/Julinkk) for reporting the delay and testing on two PCs in [DS4Windows #164](https://github.com/Pav-Osmolski/DS4Windows/issues/164).
+- Keep the first burst of virtual playback restarts so DS4Windows can recognise interrupted feedback. Distinguish real USB audio starts and stops from resets, repeated selections and disconnects.
+- Track DualShock 4 motor requests separately from light-only reports, including whether the motor request reached the output queue. Thanks to [@God-damnit-all](https://github.com/God-damnit-all) for testing rumble in [DS4Windows #244](https://github.com/Pav-Osmolski/DS4Windows/issues/244).
+
 ## [0.1.25](https://github.com/Pav-Osmolski/VIIPER/releases/tag/v0.1.25) - 2026-12-19
 
 - Identify VIIPER (DS4Windows fork) in command-line help and record the version, source revision and build date in startup logs.

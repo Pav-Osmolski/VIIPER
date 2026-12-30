@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Alia5/VIIPER/controllerfeedback"
 	"github.com/Alia5/VIIPER/device"
 )
 
@@ -24,6 +25,8 @@ const (
 )
 
 type dualSenseSpeakerStreamTelemetry struct {
+	measureUntimed               bool
+	pressure                     outputPressure
 	receivedPayloads             atomic.Uint64
 	receivedBytes                atomic.Uint64
 	enqueuedPayloads             atomic.Uint64
@@ -110,6 +113,19 @@ type dualSenseOutputFrame struct {
 	pool             byte
 	generation       uint64
 	queuedAt         time.Time
+	queuedUs         uint64
+}
+
+func hostMediaClockAvailable() bool {
+	_, ok := controllerfeedback.HostMonotonicMicroseconds()
+	return ok
+}
+
+func (w *dualSenseOutputWriter) markMedia(frame *dualSenseOutputFrame) {
+	frame.queuedAt = time.Now()
+	if w.timedMedia {
+		frame.queuedUs, _ = controllerfeedback.HostMonotonicMicroseconds()
+	}
 }
 
 const (
@@ -126,6 +142,12 @@ const (
 type dualSenseOutputWriter struct {
 	conn                     net.Conn
 	preserveQueuedMedia      bool
+	timedMedia               bool
+	timedMediaIO             bool
+	timedMixedIO             bool
+	controlWrites            controlWriteWindow
+	recoverAfter             time.Time // owned by the serial writer
+	previousMediaWrite       [12]byte
 	logger                   *slog.Logger
 	telemetry                *dualSenseSpeakerStreamTelemetry
 	control                  chan dualSenseOutputFrame
@@ -195,7 +217,7 @@ func newDualSenseOutputWriter(conn net.Conn,
 		done:                     make(chan struct{}),
 		audioWriteComplete:       make(chan struct{}, 1),
 		lifecycleTimer:           lifecycleTimer,
-		packet:                   make([]byte, 0, StreamFrameHeaderSize+dualSenseSpeakerPayloadCapacity),
+		packet:                   make([]byte, 0, StreamFrameHeaderSize+dualSenseSpeakerPayloadCapacity+16),
 		lastTrace:                time.Now(),
 	}
 	w.streamViable.Store(conn != nil)
@@ -271,7 +293,7 @@ func (w *dualSenseOutputWriter) enqueueCopiedFrameLocked(
 		generationTagged: generation != 0,
 	}
 	if pool == dualSenseOutputPoolRealtime && !w.preserveQueuedMedia {
-		frame.queuedAt = time.Now()
+		w.markMedia(&frame)
 	}
 	if w.enqueueFrameLocked(queue, frame) {
 		return true
@@ -331,6 +353,9 @@ func (w *dualSenseOutputWriter) enqueueOutputState(frameType byte,
 	}
 	buffer := w.acquireCopiedFrameBuffer(queue, free, pool)
 	if buffer == nil {
+		if nativeCommand {
+			w.telemetry.pressure.controlRejected.Add(1)
+		}
 		return false
 	}
 	buffer = buffer[:OutputStateV5Size]
@@ -346,11 +371,16 @@ func (w *dualSenseOutputWriter) enqueueOutputState(frameType byte,
 		generationTagged: realtime && generation != 0,
 	}
 	if realtime && !w.preserveQueuedMedia {
-		frame.queuedAt = time.Now()
+		w.markMedia(&frame)
+	} else if !realtime && w.timedMixedIO {
+		frame.queuedUs, _ = controllerfeedback.HostMonotonicMicroseconds()
 	}
 	if !w.enqueueFrameLocked(queue, frame) {
 		w.release(frame)
 		return false
+	}
+	if nativeCommand {
+		recordMaximumUint64(&w.telemetry.pressure.controlHigh, uint64(len(queue)))
 	}
 	return true
 }
@@ -390,6 +420,9 @@ func (w *dualSenseOutputWriter) enqueueLatestOutputState(feedback OutputState) b
 		frameType: StreamFrameOutputState,
 		payload:   buffer,
 		pool:      dualSenseOutputPoolLatest,
+	}
+	if w.timedMixedIO {
+		frame.queuedUs, _ = controllerfeedback.HostMonotonicMicroseconds()
 	}
 	w.latestOutput = frame
 	w.hasLatestOutput = true
@@ -582,7 +615,7 @@ func (w *dualSenseOutputWriter) enqueueAtomicAudioHaptics(feedback []byte,
 		generation:       generation,
 	}
 	if !w.preserveQueuedMedia {
-		frame.queuedAt = time.Now()
+		w.markMedia(&frame)
 	}
 	if !w.enqueueFrameLocked(w.audio, frame) {
 		w.audioFree <- buffer[:cap(buffer)]
@@ -831,10 +864,19 @@ func (w *dualSenseOutputWriter) drainOrderedControl() {
 
 func (w *dualSenseOutputWriter) writeAndRelease(frame dualSenseOutputFrame) bool {
 	// Discard only whole blocks that have not entered the framed stream.
-	if !frame.queuedAt.IsZero() &&
-		time.Since(frame.queuedAt) >= device.StreamMediaMaximumQueueAge {
-		w.dropQueuedMedia(frame)
-		return true
+	if !frame.queuedAt.IsZero() && !w.preserveQueuedMedia {
+		age := time.Since(frame.queuedAt)
+		stale := age >= device.StreamMediaMaximumQueueAge
+		recovering := frame.queuedAt.Before(w.recoverAfter)
+		if stale || recovering {
+			if stale {
+				w.telemetry.pressure.expired.Add(1)
+			} else {
+				w.telemetry.pressure.catchup.Add(1)
+			}
+			w.dropQueuedMedia(frame)
+			return true
+		}
 	}
 	if frame.generationTagged {
 		// The stream writer is the sole owner of the in-flight marker. Publish
@@ -850,7 +892,14 @@ func (w *dualSenseOutputWriter) writeAndRelease(frame dualSenseOutputFrame) bool
 		}
 	}
 
+	var started time.Time
+	if w.timedMixedIO {
+		started = time.Now()
+	}
 	ok := w.write(frame)
+	if !started.IsZero() {
+		w.observeMixedWrite(started, time.Now(), ok)
+	}
 	if frame.generationTagged {
 		w.completeAudioWrite()
 	}
@@ -962,6 +1011,7 @@ func (w *dualSenseOutputWriter) finishSpeakerResetBarrier(generation uint64) {
 			case <-w.lifecycleTimer.C:
 				// Closing the stream bounds a peer that stopped reading and prevents
 				// any old-generation bytes from being emitted after reset returns.
+				w.telemetry.pressure.resetTimeouts.Add(1)
 				w.invalidateStream()
 				return
 			}
@@ -1053,7 +1103,31 @@ func (w *dualSenseOutputWriter) write(frame dualSenseOutputFrame) bool {
 	if len(frame.payload) > int(^uint16(0)) {
 		return true
 	}
+	kind := frame.frameType
+	var writeUs uint64
+	if frame.queuedUs != 0 && (kind == StreamFrameRealtimeHaptics || kind == StreamFrameAtomicAudioHaptics) {
+		if now, ok := controllerfeedback.HostMonotonicMicroseconds(); ok && now >= frame.queuedUs {
+			writeUs = now
+			if kind == StreamFrameRealtimeHaptics {
+				kind = StreamFrameTimedRealtimeHaptics
+			} else {
+				kind = StreamFrameTimedAudioHaptics
+			}
+		}
+	}
 	packetLength := StreamFrameHeaderSize + len(frame.payload)
+	if writeUs != 0 {
+		packetLength += 16
+		if w.timedMediaIO {
+			packetLength += len(w.previousMediaWrite)
+			if w.timedMixedIO {
+				packetLength += controlWindowBytes
+			}
+		}
+	}
+	if packetLength-StreamFrameHeaderSize > int(^uint16(0)) {
+		return false
+	}
 	if cap(w.packet) < packetLength {
 		w.packet = make([]byte, packetLength)
 	} else {
@@ -1065,15 +1139,33 @@ func (w *dualSenseOutputWriter) write(frame dualSenseOutputFrame) bool {
 	header[2] = StreamFrameMagic2
 	header[3] = StreamFrameMagic3
 	header[4] = StreamFrameVersionV5
-	header[5] = frame.frameType
-	binary.LittleEndian.PutUint16(header[6:8], uint16(len(frame.payload)))
+	header[5] = kind
+	payload := w.packet[StreamFrameHeaderSize:]
+	copy(payload, frame.payload)
+	if writeUs != 0 {
+		binary.LittleEndian.PutUint64(payload[len(frame.payload):], frame.queuedUs)
+		binary.LittleEndian.PutUint64(payload[len(frame.payload)+8:], writeUs)
+		if w.timedMediaIO {
+			// Report completion on the following timed packet. Never infer a
+			// write duration from the receiver's clock or insert another write.
+			copy(payload[len(frame.payload)+16:], w.previousMediaWrite[:])
+			if w.timedMixedIO {
+				w.controlWrites.encode(payload[len(payload)-controlWindowBytes:], writeUs)
+			}
+		}
+	}
+	binary.LittleEndian.PutUint16(header[6:8], uint16(len(payload)))
 	binary.LittleEndian.PutUint32(header[8:12], w.sequence)
 	w.sequence++
 	binary.LittleEndian.PutUint32(header[12:16],
-		framedStreamCRC(header[4:12], frame.payload))
-	copy(w.packet[StreamFrameHeaderSize:], frame.payload)
+		framedStreamCRC(header[4:12], payload))
 
 	remaining := w.packet
+	var beforeWrite uint64
+	measureControl := w.timedMixedIO && frame.frameType == StreamFrameOutputState
+	if (writeUs != 0 && w.timedMediaIO) || measureControl {
+		beforeWrite, _ = controllerfeedback.HostMonotonicMicroseconds()
+	}
 	for len(remaining) > 0 {
 		n, err := w.conn.Write(remaining)
 		if err != nil || n <= 0 {
@@ -1082,7 +1174,71 @@ func (w *dualSenseOutputWriter) write(frame dualSenseOutputFrame) bool {
 		}
 		remaining = remaining[n:]
 	}
+	if writeUs != 0 && w.timedMediaIO {
+		done, _ := controllerfeedback.HostMonotonicMicroseconds()
+		w.previousMediaWrite = completedMediaTiming(w.sequence-1, writeUs, beforeWrite, done)
+		if w.timedMixedIO {
+			if frame.frameType == StreamFrameAtomicAudioHaptics && w.telemetry != nil {
+				w.telemetry.pressure.sent.observe(done, w.sequence-1, frame.payload)
+			}
+			w.controlWrites = controlWriteWindow{}
+		}
+	} else if frame.frameType == StreamFrameAtomicAudioHaptics && w.telemetry != nil && w.telemetry.measureUntimed {
+		done, _ := controllerfeedback.HostMonotonicMicroseconds()
+		w.telemetry.pressure.sent.observe(done, w.sequence-1, frame.payload)
+	} else if measureControl {
+		done, _ := controllerfeedback.HostMonotonicMicroseconds()
+		w.controlWrites.observe(w.sequence-1, beforeWrite, done)
+		if w.telemetry != nil {
+			w.telemetry.pressure.controls.observe(frame.queuedUs, beforeWrite, done, frame.pool == dualSenseOutputPoolControl)
+		}
+	}
 	return true
+}
+
+// The next timed media packet carries a bounded summary of intervening
+// controller writes. Native commands remain byte-for-byte unchanged. Only the
+// serial writer owns this state, including when the media lanes are idle.
+const controlWindowBytes = 16
+
+type controlWriteWindow struct {
+	count, sequence uint32
+	start, duration uint64
+}
+
+func (c *controlWriteWindow) observe(sequence uint32, start, end uint64) {
+	if start == 0 || end < start || c.count == ^uint32(0) {
+		return
+	}
+	c.count++
+	if c.count == 1 || end-start >= c.duration {
+		c.sequence, c.start, c.duration = sequence, start, end-start
+	}
+}
+
+func (c controlWriteWindow) encode(dst []byte, mediaStamp uint64) {
+	// The packet buffer is reused. Never repeat the last window on an
+	// empty interval or truncate long pauses into plausible small timings.
+	clear(dst)
+	if c.count == 0 || mediaStamp < c.start || mediaStamp-c.start >= 1<<31 || c.duration > mediaStamp-c.start {
+		return
+	}
+	binary.LittleEndian.PutUint32(dst, c.count)
+	binary.LittleEndian.PutUint32(dst[4:], c.sequence)
+	binary.LittleEndian.PutUint32(dst[8:], uint32(mediaStamp-c.start))
+	binary.LittleEndian.PutUint32(dst[12:], uint32(c.duration))
+}
+
+// A zero second word means no measurement. A genuine zero-microsecond
+// preparation and sequence zero are both valid, including after wrap.
+func completedMediaTiming(sequence uint32, stamp, start, end uint64) (record [12]byte) {
+	if stamp == 0 || start < stamp || end < start || start-stamp >= 1<<31 || end-start >= 1<<31 {
+		return
+	}
+	binary.LittleEndian.PutUint32(record[:4], sequence)
+	binary.LittleEndian.PutUint32(record[4:8], uint32(start-stamp)+1)
+	binary.LittleEndian.PutUint32(record[8:12], uint32(end-start))
+	return
 }
 
 func (w *dualSenseOutputWriter) release(frame dualSenseOutputFrame) {

@@ -358,6 +358,9 @@ func (s *Server) handleConn(conn net.Conn, connCtx context.Context) {
 		buffered := &bufferedReadConn{
 			Conn: conn, reader: r,
 			preserveQueuedMedia: !protectedXbox && payload == "preserve-queued-media",
+			timedMedia:          !protectedXbox && (payload == "media-qpc-v1" || payload == "media-qpc-io-v1" || payload == "media-qpc-mixed-v1"),
+			timedMediaIO:        !protectedXbox && (payload == "media-qpc-io-v1" || payload == "media-qpc-mixed-v1"),
+			timedMixedIO:        !protectedXbox && payload == "media-qpc-mixed-v1",
 		}
 		var streamConn net.Conn = buffered
 		var xboxAdmission *XboxOneRegistrationAdmission
@@ -491,6 +494,26 @@ type bufferedReadConn struct {
 	net.Conn
 	reader              *bufio.Reader
 	preserveQueuedMedia bool
+	timedMedia          bool
+	timedMediaIO        bool
+	timedMixedIO        bool
+}
+
+func (c *bufferedReadConn) VIIPERTimedMixedIO() bool {
+	return c.timedMixedIO && c.VIIPERTimedMediaIO()
+}
+
+func (c *bufferedReadConn) VIIPERTimedMediaIO() bool {
+	return c.timedMediaIO && c.VIIPERTimedMedia()
+}
+
+// The host clock is comparable only within this computer.
+func (c *bufferedReadConn) VIIPERTimedMedia() bool {
+	if !c.timedMedia {
+		return false
+	}
+	peer, ok := c.RemoteAddr().(*net.TCPAddr)
+	return ok && peer.IP.IsLoopback()
 }
 
 func (c *bufferedReadConn) Read(buffer []byte) (int, error) {

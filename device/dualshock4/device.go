@@ -29,6 +29,7 @@ type DualShock4 struct {
 	speakerFunc              func([]byte)
 	speakerResetFunc         func()
 	outputState              OutputState
+	outputDiagnostics        outputDiagnostics
 	outputSeen               bool
 	descriptor               usb.Descriptor
 	transportOutputFunc      func(OutputState) bool
@@ -210,10 +211,13 @@ func (d *DualShock4) tryAdmitFramedOutput(data []byte) (handled, accepted bool) 
 		return false, false
 	}
 	if len(data) < 11 || data[0] != ReportIDOutput {
+		d.outputDiagnostics.Invalid++
 		return true, false
 	}
 	feedback := mergeOutputReport(d.outputState, data)
-	if !d.transportOutputFunc(feedback) {
+	accepted = d.transportOutputFunc(feedback)
+	d.outputDiagnostics.record(data, accepted)
+	if !accepted {
 		return true, false
 	}
 	d.outputState = feedback
@@ -260,6 +264,7 @@ func (d *DualShock4) GetDeviceSpecificArgs() map[string]any {
 	if err != nil {
 		return map[string]any{}
 	}
+	res["ds4Output"] = d.outputDiagnostics
 	res["speakerInterfaceActive"] = d.speakerInterfaceActive
 	res["microphoneInterfaceActive"] = d.microphoneInterfaceActive
 	microphoneState := d.microphoneBuffer.State()
@@ -392,6 +397,7 @@ func (d *DualShock4) HandleTransfer(ctx context.Context, ep uint32, dir uint32, 
 		}
 		if len(out) >= 11 && out[0] == ReportIDOutput {
 			d.mtx.Lock()
+			d.outputDiagnostics.record(out, true)
 			feedback := mergeOutputReport(d.outputState, out)
 			d.outputState = feedback
 			d.outputSeen = true
@@ -553,6 +559,7 @@ func (d *DualShock4) HandleControl(bmRequestType, bRequest uint8, wValue, wIndex
 					return nil, accepted
 				}
 				d.mtx.Lock()
+				d.outputDiagnostics.record(data, true)
 				feedback := mergeOutputReport(d.outputState, data)
 				d.outputState = feedback
 				d.outputSeen = true
