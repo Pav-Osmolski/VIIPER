@@ -686,12 +686,7 @@ func (d *DualSense) setInterfaceAltSetting(iface, alt uint8, reason usb.Interfac
 		if d.measuresPlayback() {
 			if us, ok := controllerfeedback.HostMonotonicMicroseconds(); ok {
 				d.playbackHistory.open.selectAlt(us, uint64(alt), speakerGeneration, d.playbackSink.attached.Load())
-				d.playbackRequests.selectAlt(us, speakerGeneration, wasActive, d.speakerInterfaceActive, reason)
-				event := uint64(playbackStop)
-				if d.speakerInterfaceActive {
-					event = playbackStart
-				}
-				d.playbackHistory.record(us, event, speakerGeneration, 0)
+				d.playbackHistory.selectAlt(d.playbackRequests, us, speakerGeneration, wasActive, d.speakerInterfaceActive, reason)
 			}
 		}
 	}

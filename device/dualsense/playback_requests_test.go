@@ -2,11 +2,112 @@ package dualsense
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 
 	"github.com/Alia5/VIIPER/device"
 	"github.com/Alia5/VIIPER/usb"
 )
+
+// Replay measured short cycles on an explicit clock, independent of host
+// scheduling. Each stop must follow a start and real PCM in the same window.
+func recordShortCycle(h *playbackHistory, r *playbackRequests, at uint64) {
+	h.selectAlt(r, at, r.count+2, false, true, 0)
+	h.record(at+1659, playbackFirst, r.count+1, 0)
+	h.selectAlt(r, at+22847, r.count+2, true, false, 0)
+}
+
+func TestPlaybackRequestsRejectFalseEighthCycle(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		reason usb.InterfaceResetReason
+		kind   uint64
+	}{
+		{"configuration", usb.InterfaceResetConfiguration, requestConfigure},
+		{"disconnect", usb.InterfaceResetDisconnect, requestDisconnect},
+		{"active reselect", 0, requestReselectActive},
+		{"inactive reselect", 0, requestReselectInactive},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var h playbackHistory
+			var r playbackRequests
+			at := uint64(1_000_000)
+			for range restartBurstMinimum - 1 {
+				recordShortCycle(&h, &r, at)
+				at += 34008
+			}
+			active := tc.kind != requestReselectInactive
+			if active {
+				h.selectAlt(&r, at, r.count+2, false, true, 0)
+				h.record(at+1659, playbackFirst, r.count+1, 0)
+			}
+			h.selectAlt(&r, at+3000, r.count+2, active, tc.kind == requestReselectActive, tc.reason)
+			if r.rows[r.count-1][1] != tc.kind {
+				t.Fatal("wrong USB request kind")
+			}
+			if tc.kind == requestReselectActive {
+				h.record(at+4200, playbackFirst, r.count+1, 0)
+				h.selectAlt(&r, at+22847, r.count+2, true, false, 0)
+			}
+			if h.restarts.cycles != restartBurstMinimum-1 || h.restarts.streak != 0 || h.restarts.bursts != 0 || r.firstCount != 0 {
+				t.Fatalf("invalid cycle counted: %+v", h.restarts)
+			}
+			recordShortCycle(&h, &r, at+34008)
+			if h.restarts.streak != 1 {
+				t.Fatal("new streak did not start cleanly")
+			}
+		})
+	}
+}
+
+func TestFirstPlaybackBurstSnapshot(t *testing.T) {
+	for _, prefill := range []int{0, 1012, 1028} {
+		var h playbackHistory
+		var r playbackRequests
+		out := map[string]any{}
+		r.describe(out)
+		if len(out["speakerUsbFirstBurstRequests"].([][3]uint64)) != 0 ||
+			out["speakerUsbFirstBurstStartUs"] != uint64(0) || out["speakerUsbFirstBurstTriggerUs"] != uint64(0) {
+			t.Fatal("unexpected initial snapshot")
+		}
+		for i := range prefill {
+			r.record(1+uint64(i), requestClearHalt, r.count+2)
+		}
+		h.selectAlt(&r, 5000, r.count+2, false, false, 0)
+		h.selectAlt(&r, 6000, r.count+2, false, true, 0)
+		h.selectAlt(&r, 7000, r.count+2, true, true, 0)
+		h.selectAlt(&r, 8000, r.count+2, true, false, usb.InterfaceResetConfiguration)
+		h.selectAlt(&r, 9000, r.count+2, false, false, usb.InterfaceResetDisconnect)
+		const start = uint64(1_000_000)
+		const trigger = start + (restartBurstMinimum-1)*34008 + 22847
+		for i := range uint64(restartBurstMinimum) {
+			recordShortCycle(&h, &r, start+i*34008)
+		}
+		r.describe(out)
+		burst := out["speakerUsbFirstBurstRequests"].([][3]uint64)
+		n := len(burst)
+		if n != min(64, prefill+21) || out["speakerUsbFirstBurstStartUs"] != start ||
+			out["speakerUsbFirstBurstTriggerUs"] != trigger || burst[n-1][2] != r.count+1 {
+			t.Fatalf("missing trigger, prefill=%d: %v", prefill, burst)
+		}
+		for i, kind := range []uint64{7, 1, 6, 4, 5} {
+			if burst[n-21+i][1] != kind {
+				t.Fatalf("wrong prelude: %v", burst)
+			}
+		}
+		before := slices.Clone(burst)
+		burst[0][0] = 0 // A reader cannot mutate the retained history.
+		for i := range uint64(1040) {
+			recordShortCycle(&h, &r, 10_000_000+i*34008)
+		}
+		r.describe(out)
+		if h.restarts.bursts != 2 || !slices.Equal(before, out["speakerUsbFirstBurstRequests"].([][3]uint64)) ||
+			out["speakerUsbFirstBurstStartUs"] != start || out["speakerUsbFirstBurstTriggerUs"] != trigger ||
+			out["speakerUsbRequests"].([][3]uint64)[0][0] < 10_000_000 {
+			t.Fatal("first burst was lost or rolling history stopped advancing")
+		}
+	}
+}
 
 func TestPlaybackRequestsTrackExplicitChangesAndImplicitResets(t *testing.T) {
 	if !hostMediaClockAvailable() {

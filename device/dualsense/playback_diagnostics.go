@@ -38,9 +38,13 @@ func (d *DualSense) notePlayback(reason, gap uint64) {
 }
 
 func (h *playbackHistory) record(now, reason, generation, gap uint64) {
+	h.appendEvent(now, reason, generation, gap)
+	h.restarts.record(now, reason)
+}
+
+func (h *playbackHistory) appendEvent(now, reason, generation, gap uint64) {
 	h.events[h.count%uint64(len(h.events))] = [4]uint64{now, reason, generation, gap}
 	h.count++
-	h.restarts.record(now, reason)
 }
 
 func (h *playbackHistory) snapshot() [][4]uint64 {
