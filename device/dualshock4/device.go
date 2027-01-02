@@ -42,13 +42,15 @@ type DualShock4 struct {
 	usbPacketCounter uint32
 	timestampBase    time.Time
 
-	speakerInterfaceActive    bool
-	microphoneInterfaceActive bool
-	microphoneInput           bool
-	speakerOutput             bool
-	streamFrameVersion        byte
-	microphoneBuffer          microphonebuffer.Buffer
-	microphoneSignal          chan struct{}
+	speakerInterfaceActive       bool
+	microphoneInterfaceActive    bool
+	microphoneInput              bool
+	micInterfaceEvents           bool
+	microphoneInterfaceStateFunc func(bool, uint64)
+	speakerOutput                bool
+	streamFrameVersion           byte
+	microphoneBuffer             microphonebuffer.Buffer
+	microphoneSignal             chan struct{}
 
 	mtx sync.Mutex
 }
@@ -148,10 +150,10 @@ func (d *DualShock4) SetOutputCallback(f func(OutputState)) {
 }
 
 // The framed sink performs bounded admission only, never socket I/O. Register
-// its output/audio/reset callbacks together; stale cleanup cannot clear a new
-// transport. The original public legacy callback remains unchanged.
+// its feedback, audio and capture callbacks together so stale cleanup cannot
+// clear a new transport. The original public legacy callback is unchanged.
 func (d *DualShock4) setFramedOutputCallbacks(output func(OutputState) bool,
-	speaker func([]byte), reset func()) (uint64, bool) {
+	speaker func([]byte), reset func(), microphone func(bool, uint64)) (uint64, bool) {
 	d.mtx.Lock()
 	defer d.mtx.Unlock()
 	if output == nil || d.transportOutputFunc != nil || d.nextOutputGeneration == ^uint64(0) {
@@ -165,6 +167,12 @@ func (d *DualShock4) setFramedOutputCallbacks(output func(OutputState) bool,
 	d.transportOutputFunc = output
 	d.speakerFunc = speaker
 	d.speakerResetFunc = reset
+	d.microphoneInterfaceStateFunc = microphone
+	if microphone != nil {
+		// Enqueue under the same lock as alternate-setting changes so a
+		// concurrent transition cannot overtake this connection's snapshot.
+		microphone(d.microphoneInterfaceActive, d.outputCallbackGeneration)
+	}
 	return d.outputCallbackGeneration, true
 }
 
@@ -177,6 +185,7 @@ func (d *DualShock4) clearFramedOutputCallbacks(generation uint64) bool {
 	d.transportOutputFunc = nil
 	d.speakerFunc = nil
 	d.speakerResetFunc = nil
+	d.microphoneInterfaceStateFunc = nil
 	d.outputCallbackGeneration = 0
 	return true
 }
@@ -296,9 +305,8 @@ func (d *DualShock4) GetDeviceSpecificArgs() map[string]any {
 	return res
 }
 
-// GetMicrophoneInterfaceStatus lets the narrow API report when Windows opens
-// DS4 capture. V3 duplex streams use this polling route to arm the physical
-// Bluetooth microphone; broad device metadata must not be a fallback.
+// GetMicrophoneInterfaceStatus remains available to legacy V3 clients
+// without negotiated lifecycle events.
 func (d *DualShock4) GetMicrophoneInterfaceStatus() map[string]any {
 	d.mtx.Lock()
 	active := d.microphoneInterfaceActive
@@ -335,6 +343,9 @@ func (d *DualShock4) SetInterfaceAltSetting(iface, alt uint8) {
 		if wasActive != d.microphoneInterfaceActive {
 			d.microphoneBuffer.Reset()
 			d.drainMicrophoneSignal()
+			if notify := d.microphoneInterfaceStateFunc; notify != nil {
+				notify(d.microphoneInterfaceActive, d.outputCallbackGeneration)
+			}
 		}
 	}
 	d.mtx.Unlock()

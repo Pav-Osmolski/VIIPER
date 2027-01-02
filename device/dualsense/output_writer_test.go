@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Alia5/VIIPER/internal/server/api"
 	"github.com/Alia5/VIIPER/usb"
 	"github.com/Alia5/VIIPER/usbip"
 )
@@ -1079,20 +1080,38 @@ func TestDualSenseAndEdgeV5HandlersUseAtomicV5Contract(t *testing.T) {
 }
 
 func TestDualSenseV5EventsAliasPublishesMicrophoneInterfaceLifecycle(t *testing.T) {
-	variant := &dshandler{micInterfaceEvents: true}
+	for _, alias := range []string{
+		DeviceTypeCombinedAudioDuplexV5Events, DeviceTypeCombinedAudioDuplexV5RawInputEvents,
+		DeviceTypeAudioOnlyDuplexV5Events, DeviceTypeAudioOnlyDuplexV5RawInputEvents,
+		DeviceTypeEdgeCombinedAudioDuplexV5Events, DeviceTypeEdgeCombinedAudioDuplexV5RawInputEvents,
+	} {
+		t.Run(alias, func(t *testing.T) { checkDualSenseMicrophoneEvents(t, alias) })
+	}
+}
+
+func checkDualSenseMicrophoneEvents(t *testing.T, alias string) {
+	t.Helper()
+	variant := api.GetRegistration(alias)
+	if variant == nil {
+		t.Fatalf("missing event alias %q", alias)
+	}
 	dev, err := variant.CreateDevice(nil)
 	if err != nil {
 		t.Fatalf("CreateDevice: %v", err)
 	}
-	if got := dev.(*DualSense).VIIPERDeviceType(); got != DeviceTypeCombinedAudioDuplexV5Events {
+	if got := dev.(*DualSense).VIIPERDeviceType(); got != alias {
 		t.Fatalf("event alias type=%q", got)
 	}
 
 	server, client := net.Pipe()
+	defer client.Close()
+	if err := client.SetReadDeadline(time.Now().Add(3 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
 	errCh := make(chan error, 1)
 	go func() {
 		logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-		errCh <- variant.StreamHandler()(server, &dev, logger)
+		errCh <- api.DeviceStreamHandler(nil)(server, &dev, logger)
 	}()
 
 	header, payload := readDualSenseOutputFrame(t, client)

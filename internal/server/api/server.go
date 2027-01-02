@@ -2,6 +2,7 @@ package api
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -28,6 +29,8 @@ import (
 type Server struct {
 	lifecycleMu   sync.Mutex
 	closing       bool
+	authKey       []byte
+	authPassword  string
 	connections   map[net.Conn]context.CancelFunc
 	usbs          *usb.Server
 	addr          string
@@ -74,7 +77,7 @@ func (s *Server) Router() *Router { return s.router }
 // USB returns the underlying USB server.
 func (s *Server) USB() *usb.Server { return s.usbs }
 
-// Config returns the server configuration.
+// Config returns the server configuration. Configure authentication before Start.
 func (s *Server) Config() *ServerConfig { return s.config }
 
 // ScheduleDeviceCleanup arms the initial no-stream cleanup through the same
@@ -127,6 +130,17 @@ func (s *Server) Start() error {
 	if err != nil {
 		return err
 	}
+	// Password derivation is CPU intensive. Do it once, before admitting
+	// requests, so new management connections cannot delay active HID streams.
+	// Servers without passwords can still accept permitted plaintext clients.
+	if s.config.Password != "" {
+		key, err := auth.DeriveKey(s.config.Password)
+		if err != nil {
+			_ = ln.Close()
+			return fmt.Errorf("prepare API authentication: %w", err)
+		}
+		s.authKey, s.authPassword = key, s.config.Password
+	}
 	s.ln = ln
 
 	s.addr = ln.Addr().String()
@@ -146,6 +160,8 @@ func (s *Server) Close() {
 		return
 	}
 	s.closing = true
+	clear(s.authKey)
+	s.authKey, s.authPassword = nil, ""
 	ln := s.ln
 	connections := make(map[net.Conn]context.CancelFunc, len(s.connections))
 	for conn, cancel := range s.connections {
@@ -159,6 +175,18 @@ func (s *Server) Close() {
 		cancel()
 		_ = conn.Close()
 	}
+}
+
+// handshakeKey gives a connection its own short-lived copy. Close can clear
+// the server key without racing an in-flight handshake. Never use a stale
+// key if a caller changes the configured password after startup.
+func (s *Server) handshakeKey() []byte {
+	s.lifecycleMu.Lock()
+	defer s.lifecycleMu.Unlock()
+	if s.closing || s.authPassword != s.config.Password {
+		return nil
+	}
+	return bytes.Clone(s.authKey)
 }
 
 func (s *Server) registerConnection(conn net.Conn) (context.Context, bool) {
@@ -258,14 +286,15 @@ func (s *Server) handleConn(conn net.Conn, connCtx context.Context) {
 
 	if isAuth {
 		connLogger.Debug("Detected auth attempt")
-		key, err := auth.DeriveKey(s.config.Password)
-		if err != nil {
-			connLogger.Error("derive key failed", "error", err)
+		key := s.handshakeKey()
+		if len(key) == 0 {
+			connLogger.Error("API authentication unavailable")
 			return
 		}
 
 		clientNonce, serverNonce, err := auth.HandleAuthHandshake(r, w, key, false)
 		if err != nil {
+			clear(key)
 			if apiErr, ok := errors.AsType[viipertypes.APIError](err); ok {
 				connLogger.Error("auth handshake failed", "error", apiErr)
 				s.writeError(w, apiErr)
@@ -276,6 +305,7 @@ func (s *Server) handleConn(conn net.Conn, connCtx context.Context) {
 		}
 
 		sessionKey := auth.DeriveSessionKey(key, serverNonce, clientNonce)
+		clear(key)
 		secConn, err := auth.WrapConn(conn, sessionKey, auth.Server)
 		if err != nil {
 			connLogger.Error("wrap secure conn failed", "error", err)

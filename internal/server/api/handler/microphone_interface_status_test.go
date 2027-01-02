@@ -29,6 +29,7 @@ func TestBusDeviceMicrophoneInterfaceStatusUsesNarrowDeviceLookup(t *testing.T) 
 			if err != nil {
 				t.Fatalf("create bus: %v", err)
 			}
+			t.Cleanup(func() { _ = bus.Close() })
 			if err := server.AddBus(bus); err != nil {
 				t.Fatalf("add bus: %v", err)
 			}
@@ -75,7 +76,10 @@ func TestBusDeviceMicrophoneInterfaceStatusUsesNarrowDeviceLookup(t *testing.T) 
 // Reproduce issue #80 through the same narrow API used by DS4Windows,
 // including its Xbox-output audio-only companion alias.
 func TestDualShock4MicrophoneStatusThroughActualRegisteredAliases(t *testing.T) {
-	for i, alias := range []string{"dualshock4", "dualshock4audioduplexv3", "dualshock4audioonlyduplexv3"} {
+	for i, alias := range []string{
+		"dualshock4", "dualshock4audioduplexv3", "dualshock4audioonlyduplexv3",
+		"dualshock4audioduplexv3events", "dualshock4audioonlyduplexv3events",
+	} {
 		t.Run(alias, func(t *testing.T) {
 			busID := uint32(60330 + i)
 			registration := api.GetRegistration(alias)
@@ -86,6 +90,7 @@ func TestDualShock4MicrophoneStatusThroughActualRegisteredAliases(t *testing.T) 
 			addr, _, done := handlerTest.StartAPIServer(t, func(r *api.Router, server *usb.Server, _ *api.Server) {
 				bus, err := virtualbus.NewWithBusID(busID)
 				require.NoError(t, err)
+				t.Cleanup(func() { _ = bus.Close() })
 				require.NoError(t, server.AddBus(bus))
 				_, err = bus.Add(controller)
 				require.NoError(t, err)

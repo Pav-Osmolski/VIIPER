@@ -118,3 +118,27 @@ func TestAuthenticatedManagementRepliesAndErrorsRetireTheirConnections(t *testin
 		return len(server.connections) == 0
 	}, time.Second, time.Millisecond)
 }
+
+func TestServerHandshakeKeyLifetime(t *testing.T) {
+	server := lifecycleServer(t)
+	server.config.Password = "synthetic-lifetime-fixture"
+	require.Empty(t, server.handshakeKey())
+	require.NoError(t, server.Start())
+	key := server.handshakeKey()
+	require.NotEmpty(t, key)
+	require.Equal(t, key, server.handshakeKey())
+	owned := server.authKey
+	server.config.Password = "changed-after-start"
+	require.Empty(t, server.handshakeKey())
+	server.Close()
+	require.Empty(t, server.handshakeKey())
+	require.Equal(t, make([]byte, len(key)), owned)
+	require.NotEqual(t, owned, key, "in-flight handshakes must own a separate copy")
+}
+
+func TestNoPasswordDoesNotProvideHandshakeKey(t *testing.T) {
+	server := lifecycleServer(t)
+	server.config.Password = ""
+	require.NoError(t, server.Start())
+	require.Empty(t, server.handshakeKey())
+}

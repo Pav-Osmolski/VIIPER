@@ -61,6 +61,8 @@ const (
 	StreamFrameMicrophonePCM = 0x02
 	StreamFrameOutputState   = 0x81
 	StreamFrameSpeakerPCM    = 0x82
+	// Event aliases only, matching the DualSense V5 capture lifecycle payload.
+	StreamFrameMicrophoneInterfaceState = 0x85
 )
 
 const (

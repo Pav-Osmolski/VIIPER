@@ -27,10 +27,19 @@ func init() {
 		microphoneInput: true, speakerOutput: true, audioOnly: true,
 		streamFrameVersion: StreamFrameVersionV3,
 	})
+	api.RegisterDevice("dualshock4audioduplexv3events", &handler{
+		microphoneInput: true, speakerOutput: true, micInterfaceEvents: true,
+		streamFrameVersion: StreamFrameVersionV3,
+	})
+	api.RegisterDevice("dualshock4audioonlyduplexv3events", &handler{
+		microphoneInput: true, speakerOutput: true, audioOnly: true, micInterfaceEvents: true,
+		streamFrameVersion: StreamFrameVersionV3,
+	})
 }
 
 type handler struct {
 	microphoneInput    bool
+	micInterfaceEvents bool
 	speakerOutput      bool
 	audioOnly          bool
 	streamFrameVersion byte
@@ -122,6 +131,9 @@ func (h *handler) CreateDevice(o *device.CreateOptions) (usb.Device, error) {
 	reservation.owner = ds4
 	serialsMu.Unlock()
 	ds4.microphoneInput = h.microphoneInput
+	// The API dispatches by concrete device type on stream attachment,
+	// so keep the negotiated alias capability on the device.
+	ds4.micInterfaceEvents = h.micInterfaceEvents
 	ds4.speakerOutput = h.speakerOutput
 	if h.audioOnly {
 		ds4.descriptor = makeAudioOnlyDescriptor()
@@ -151,6 +163,7 @@ func (h *handler) StreamHandler() api.StreamHandlerFunc {
 		}
 		logger.Info("DualShock 4 input stream configured",
 			"microphoneInput", microphoneInput,
+			"microphoneInterfaceEvents", ds4.micInterfaceEvents,
 			"speakerOutput", speakerOutput,
 			"frameVersion", streamFrameVersion)
 
@@ -159,6 +172,11 @@ func (h *handler) StreamHandler() api.StreamHandlerFunc {
 			writer = newDualShock4OutputWriter(conn, streamFrameVersion)
 			logger.Debug("DualShock 4 speaker stream configured",
 				"skipDelayedMedia", !writer.preserveQueuedMedia)
+			var microphone func(bool, uint64)
+			if ds4.micInterfaceEvents {
+				writer.microphone = &dualShock4MicrophoneEvents{}
+				microphone = writer.enqueueMicrophoneInterfaceState
+			}
 			generation, registered := ds4.setFramedOutputCallbacks(func(feedback OutputState) bool {
 				data, err := feedback.MarshalBinary()
 				if err != nil {
@@ -168,7 +186,7 @@ func (h *handler) StreamHandler() api.StreamHandlerFunc {
 				return writer.EnqueueControl(StreamFrameOutputState, data)
 			}, func(pcm []byte) {
 				writer.EnqueueAudioOwned(StreamFrameSpeakerPCM, pcm)
-			}, writer.ResetSpeaker)
+			}, writer.ResetSpeaker, microphone)
 			if !registered {
 				return fmt.Errorf("DualShock4 framed feedback transport is already owned or could not admit its initial state")
 			}
@@ -240,6 +258,7 @@ type dualShock4OutputWriter struct {
 	control             [dualShock4ControlCapacity]dualShock4ControlFrame
 	controlRead         int
 	controlCount        int
+	microphone          *dualShock4MicrophoneEvents
 	repeatableTail      bool
 	audio               chan dualShock4OutputFrame
 	stop                chan struct{}
@@ -320,6 +339,54 @@ func (w *dualShock4OutputWriter) takeControl(destination []byte) (byte, bool) {
 		w.repeatableTail = false
 	}
 	return frame.frameType, true
+}
+
+// Use a separate bounded ring under controlMu. Capture state cannot consume
+// the reserved motor-stop slot or be discarded by speaker resets. Even when
+// the socket stalls, the USB callback never waits for network I/O.
+type dualShock4MicrophoneEvents struct {
+	queue       [64][9]byte
+	read, count int
+}
+
+func (w *dualShock4OutputWriter) enqueueMicrophoneInterfaceState(active bool, generation uint64) {
+	w.enqueueLock.RLock()
+	defer w.enqueueLock.RUnlock()
+	if w.stopped {
+		return
+	}
+	w.controlMu.Lock()
+	defer w.controlMu.Unlock()
+	q := w.microphone
+	if q.count < len(q.queue) {
+		q.count++
+	}
+	// On overflow keep the oldest events, including the initial snapshot,
+	// and replace only the newest pending state to guarantee convergence.
+	payload := &q.queue[(q.read+q.count-1)%len(q.queue)]
+	payload[0] = 0
+	if active {
+		payload[0] = 1
+	}
+	binary.LittleEndian.PutUint64(payload[1:], generation)
+	w.repeatableTail = false
+	select {
+	case w.controlReady <- struct{}{}:
+	default:
+	}
+}
+
+func (w *dualShock4OutputWriter) takeMicrophoneInterfaceState(destination *[9]byte) bool {
+	w.controlMu.Lock()
+	defer w.controlMu.Unlock()
+	q := w.microphone
+	if q.count == 0 {
+		return false
+	}
+	*destination = q.queue[q.read]
+	q.read = (q.read + 1) % len(q.queue)
+	q.count--
+	return true
 }
 
 func (w *dualShock4OutputWriter) breakControlRepeat() {
@@ -411,17 +478,26 @@ func (w *dualShock4OutputWriter) Run() {
 		close(w.done)
 	}()
 	var controlPayload [dualShock4ControlPayloadLength]byte
+	var microphonePayload [9]byte
 	for {
 		select {
 		case <-w.stop:
 			return
 		default:
 		}
-		// Retain the existing control priority; admission adds no timed delay.
-		if frameType, present := w.takeControl(controlPayload[:]); present {
-			if !w.write(dualShock4OutputFrame{frameType: frameType, payload: controlPayload[:]}) {
-				return
-			}
+		// Keep feedback first, but service capture transitions even during
+		// sustained feedback traffic. All frames use the same sequence.
+		frameType, haveControl := w.takeControl(controlPayload[:])
+		if haveControl && !w.write(dualShock4OutputFrame{frameType: frameType, payload: controlPayload[:]}) {
+			return
+		}
+		haveMicrophone := w.microphone != nil && w.takeMicrophoneInterfaceState(&microphonePayload)
+		if haveMicrophone && !w.write(dualShock4OutputFrame{
+			frameType: StreamFrameMicrophoneInterfaceState, payload: microphonePayload[:],
+		}) {
+			return
+		}
+		if haveControl || haveMicrophone {
 			continue
 		}
 
@@ -574,6 +650,9 @@ func (w *dualShock4OutputWriter) requestStop() {
 		clear(w.control[:])
 		w.controlRead = 0
 		w.controlCount = 0
+		if w.microphone != nil {
+			*w.microphone = dualShock4MicrophoneEvents{}
+		}
 		w.repeatableTail = false
 		w.controlMu.Unlock()
 		close(w.stop)

@@ -99,6 +99,11 @@ USB/IP binds to `127.0.0.1:3241` by default because its port is unauthenticated.
 Expose it remotely only through a trusted tunnel, host firewall, or equivalent
 authenticated network boundary.
 
+The API server derives the password key once at startup. Each authenticated
+connection still performs a fresh handshake and uses its own session key.
+This keeps password setup out of the controller report path when another
+client connects. Restart VIIPER after changing the password file.
+
 The password file is _intentionally_ separated from the main configuration
 
 **Password File:** `viiper.key.txt`\
