@@ -10,10 +10,31 @@ the native DualShock 4 USB speaker and microphone interfaces.
 
     Use `dualshock4` as the device type when adding a device via the API or client libraries.
 
-    Use `dualshock4micv2` when the feeder also supplies microphone input. This
-    variant keeps the 31-byte controller state and 320-byte, 16 kHz mono PCM
-    microphone frames in separate CRC-protected framed packets. The legacy
-    `dualshock4` stream remains unchanged for existing clients.
+    ## Duplex audio streams
+
+    For audio use one of the V3 device types below. Each frame has a 16-byte
+    `VPCM` header, version 3, a sequence number and CRC-32. Controller input
+    (`0x01`, 31 bytes) and microphone PCM (`0x02`, 320 bytes, 16 kHz mono)
+    travel to VIIPER. Controller feedback (`0x81`, 7 bytes) and speaker PCM
+    (`0x82`, 32 kHz stereo) travel to the client.
+
+    | Device type | USB interfaces | Microphone events |
+    | --- | --- | --- |
+    | `dualshock4audioduplexv3events` | HID and audio | Yes |
+    | `dualshock4audioonlyduplexv3events` | Audio only | Yes |
+    | `dualshock4audioduplexv3` | HID and audio | No |
+    | `dualshock4audioonlyduplexv3` | Audio only | No |
+
+    The event variants send `0x85` on each stream attachment and when Windows
+    opens or closes microphone capture. The payload is one active byte (`0` or
+    `1`) followed by the little-endian 64-bit stream generation, which stays
+    constant until reconnect. Events share the output sequence with feedback
+    and speaker audio. If a blocked connection exhausts the event queue, the
+    last pending event tracks the latest state.
+
+    Clients can check for these exact aliases in the device registry before
+    adding a device. Older V3 clients can still query `microphone-interface`.
+    The raw `dualshock4` stream is unchanged.
 
     ## Client Library Support
 

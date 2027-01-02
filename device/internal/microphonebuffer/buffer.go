@@ -2,7 +2,11 @@
 // VIIPER's virtual controller microphone endpoints.
 package microphonebuffer
 
-import "time"
+import (
+	"io"
+	"sync/atomic"
+	"time"
+)
 
 // State is a point-in-time snapshot of a Buffer.
 type State struct {
@@ -34,9 +38,10 @@ type State struct {
 }
 
 // Buffer stores complete client PCM frames and emits one USB isochronous
-// packet at a time. It is intentionally not internally synchronized; each
-// controller already protects it with the device mutex.
+// packet at a time. Each controller protects it with its device mutex.
+// Only Generation and ReadFrameHeader may be used outside that lock.
 type Buffer struct {
+	generation          atomic.Uint64
 	data                []byte
 	head                int
 	size                int
@@ -208,9 +213,36 @@ func (b *Buffer) RecordZeroPacket() {
 	b.zeroPackets++
 }
 
+// Generation identifies a continuous capture. A framed reader snapshots it
+// before reading PCM from the socket, then checks it under the device lock
+// before admission. No device lock is held over a blocking read.
+func (b *Buffer) Generation() uint64 {
+	return b.generation.Load()
+}
+
+// ReadFrameHeader tags a multiplexed frame with the capture generation when
+// its first bytes arrive. Sampling before a blocking read loses the first
+// valid frame after idle. Waiting for a complete header can instead admit
+// pre-reset audio if the header itself was fragmented.
+func (b *Buffer) ReadFrameHeader(r io.Reader, header []byte) (uint64, error) {
+	n, err := io.ReadAtLeast(r, header, 1)
+	if err != nil {
+		return 0, err
+	}
+	generation := b.Generation()
+	if n < len(header) {
+		_, err = io.ReadFull(r, header[n:])
+		if err == io.EOF {
+			err = io.ErrUnexpectedEOF
+		}
+	}
+	return generation, err
+}
+
 // Reset discards queued PCM and returns to initial priming. Lifetime telemetry
 // remains intact so interface close/open cycles do not erase diagnostics.
 func (b *Buffer) Reset() {
+	b.generation.Add(1)
 	b.head = 0
 	b.size = 0
 	b.primed = false

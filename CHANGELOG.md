@@ -5,6 +5,14 @@ Historical entries retain their original release links. [Alia5/VIIPER](https://g
 has its own release history. DS4Windows users should use the backend included
 with their DS4Windows release.
 
+## [0.1.27](https://github.com/Pav-Osmolski/VIIPER/releases/tag/v0.1.27) - 2027-01-02
+
+- Keep short controller presses moving while a client connects to the management API. VIIPER now prepares the authentication key once when the server starts. Thanks to [@LostYellowGamer](https://github.com/LostYellowGamer) for asking how updates can affect macro timing in [DS4Windows #263](https://github.com/Pav-Osmolski/DS4Windows/issues/263).
+- Notify compatible clients when the virtual DualShock 4 microphone opens or closes. DS4Windows can now follow microphone activity without repeatedly opening management connections.
+- Discard microphone frames interrupted by a capture reset on DualShock 4 and DualSense devices, including separate audio devices used alongside Xbox 360 output. A replacement connection can resume an uninterrupted recording.
+
+[VIIPER PR #24](https://github.com/Pav-Osmolski/VIIPER/pull/24) · [DS4Windows PR #264](https://github.com/Pav-Osmolski/DS4Windows/pull/264)
+
 ## [0.1.26](https://github.com/Pav-Osmolski/VIIPER/releases/tag/v0.1.26) - 2026-12-30
 
 - Give DS4Windows timing information for DualSense audio and haptics, from the VIIPER queue to the local connection. Clients opt in on loopback. Existing clients keep their original packet format. Thanks to [@Julinkk](https://github.com/Julinkk) for reporting the delay and testing on two PCs in [DS4Windows #164](https://github.com/Pav-Osmolski/DS4Windows/issues/164).

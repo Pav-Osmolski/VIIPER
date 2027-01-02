@@ -4,20 +4,23 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/Alia5/VIIPER/device"
-	"github.com/Alia5/VIIPER/device/dualshock4"
-	"github.com/Alia5/VIIPER/usbip"
-	"github.com/stretchr/testify/require"
+	"io"
+	"log/slog"
+	"net"
 	"strconv"
 	"testing"
 
+	"github.com/Alia5/VIIPER/device"
 	"github.com/Alia5/VIIPER/device/dualsense"
+	"github.com/Alia5/VIIPER/device/dualshock4"
 	handlerTest "github.com/Alia5/VIIPER/internal/_testing"
 	"github.com/Alia5/VIIPER/internal/server/api"
 	"github.com/Alia5/VIIPER/internal/server/api/handler"
 	"github.com/Alia5/VIIPER/internal/server/usb"
+	"github.com/Alia5/VIIPER/usbip"
 	"github.com/Alia5/VIIPER/viiperclient"
 	"github.com/Alia5/VIIPER/virtualbus"
+	"github.com/stretchr/testify/require"
 )
 
 func TestBusDeviceMicrophoneInterfaceStatusUsesNarrowDeviceLookup(t *testing.T) {
@@ -29,6 +32,7 @@ func TestBusDeviceMicrophoneInterfaceStatusUsesNarrowDeviceLookup(t *testing.T) 
 			if err != nil {
 				t.Fatalf("create bus: %v", err)
 			}
+			t.Cleanup(func() { _ = bus.Close() })
 			if err := server.AddBus(bus); err != nil {
 				t.Fatalf("add bus: %v", err)
 			}
@@ -75,17 +79,29 @@ func TestBusDeviceMicrophoneInterfaceStatusUsesNarrowDeviceLookup(t *testing.T) 
 // Reproduce issue #80 through the same narrow API used by DS4Windows,
 // including its Xbox-output audio-only companion alias.
 func TestDualShock4MicrophoneStatusThroughActualRegisteredAliases(t *testing.T) {
-	for i, alias := range []string{"dualshock4", "dualshock4audioduplexv3", "dualshock4audioonlyduplexv3"} {
+	for i, alias := range []string{
+		"dualshock4", "dualshock4audioduplexv3", "dualshock4audioonlyduplexv3",
+		"dualshock4audioduplexv3events", "dualshock4audioonlyduplexv3events",
+	} {
 		t.Run(alias, func(t *testing.T) {
 			busID := uint32(60330 + i)
 			registration := api.GetRegistration(alias)
 			require.NotNil(t, registration)
 			dev, err := registration.CreateDevice(&device.CreateOptions{DeviceSpecific: fmt.Sprintf(`{"serial_number":"%016x"}`, 80000+i)})
 			require.NoError(t, err)
+			// Serial reservations belong to the stream, not the bus. Even
+			// this status-only fixture must retire its stream between runs.
+			t.Cleanup(func() {
+				host, client := net.Pipe()
+				defer host.Close()
+				_ = client.Close()
+				_ = api.DeviceStreamHandler(nil)(host, &dev, slog.New(slog.NewTextHandler(io.Discard, nil)))
+			})
 			controller := dev.(*dualshock4.DualShock4)
 			addr, _, done := handlerTest.StartAPIServer(t, func(r *api.Router, server *usb.Server, _ *api.Server) {
 				bus, err := virtualbus.NewWithBusID(busID)
 				require.NoError(t, err)
+				t.Cleanup(func() { _ = bus.Close() })
 				require.NoError(t, server.AddBus(bus))
 				_, err = bus.Add(controller)
 				require.NoError(t, err)

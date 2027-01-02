@@ -258,7 +258,8 @@ func readDualSenseV5InputStreamGeneration(conn net.Conn, dse *DualSense,
 	var expectedSequence uint32
 	sequenceInitialized := false
 	for {
-		if _, err := io.ReadFull(conn, header); err != nil {
+		captureGeneration, err := dse.microphoneBuffer.ReadFrameHeader(conn, header)
+		if err != nil {
 			if err == io.EOF {
 				logger.Info("client disconnected")
 				return nil
@@ -363,7 +364,7 @@ func readDualSenseV5InputStreamGeneration(conn net.Conn, dse *DualSense,
 					time.Since(decodeCompleted))
 			}
 		case StreamFrameMicrophonePCM:
-			dse.QueueMicrophonePCMFrame(microphonePCM)
+			dse.queueMicrophonePCMFrame(microphonePCM, captureGeneration)
 		}
 	}
 }

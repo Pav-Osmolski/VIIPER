@@ -38,7 +38,7 @@ func TestPartialOutputCommandsPreserveOtherFieldsAndLegacyWire(t *testing.T) {
 			}
 			var received OutputState
 			if route == "framed" {
-				_, ok := d.setFramedOutputCallbacks(func(s OutputState) bool { received = s; return true }, nil, nil)
+				_, ok := d.setFramedOutputCallbacks(func(s OutputState) bool { received = s; return true }, nil, nil, nil)
 				if !ok {
 					t.Fatal("callback registration failed")
 				}
@@ -87,7 +87,7 @@ func TestPartialOutputCommandsPreserveOtherFieldsAndLegacyWire(t *testing.T) {
 func TestRejectedPartialOutputDoesNotCommit(t *testing.T) {
 	d, _ := New(nil)
 	accept := true
-	d.setFramedOutputCallbacks(func(OutputState) bool { return accept }, nil, nil)
+	d.setFramedOutputCallbacks(func(OutputState) bool { return accept }, nil, nil, nil)
 	initial := auditOutputReport(10, 20, 30)
 	d.tryAdmitFramedOutput(initial)
 	accept = false

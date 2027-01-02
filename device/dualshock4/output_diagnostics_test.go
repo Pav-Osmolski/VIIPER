@@ -13,7 +13,7 @@ func TestOutputDiagnosticsCountRequestsBeforeMerge(t *testing.T) {
 		}
 		accept := true
 		var last OutputState
-		_, ok := d.setFramedOutputCallbacks(func(out OutputState) bool { last = out; return accept }, nil, nil)
+		_, ok := d.setFramedOutputCallbacks(func(out OutputState) bool { last = out; return accept }, nil, nil, nil)
 		if !ok {
 			t.Fatal("register")
 		}

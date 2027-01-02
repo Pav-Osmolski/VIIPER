@@ -217,12 +217,12 @@ func TestFramedDS4RegistrationFailureAndStaleCleanupCannotTouchSuccessor(t *test
 		t.Fatal(err)
 	}
 	dev.HandleTransfer(context.Background(), EndpointOut, usbip.DirOut, auditOutputReport(1, 2, 3))
-	if generation, accepted := dev.setFramedOutputCallbacks(func(OutputState) bool { return false }, nil, nil); accepted || generation != 0 || dev.transportOutputFunc != nil {
+	if generation, accepted := dev.setFramedOutputCallbacks(func(OutputState) bool { return false }, nil, nil, nil); accepted || generation != 0 || dev.transportOutputFunc != nil {
 		t.Fatal("rejected initial replay installed a transport")
 	}
 	first := newDualShock4OutputWriter(nil, StreamFrameVersionV3)
 	firstGeneration := bindAuditWriter(t, dev, first)
-	if _, accepted := dev.setFramedOutputCallbacks(func(OutputState) bool { return true }, nil, nil); accepted {
+	if _, accepted := dev.setFramedOutputCallbacks(func(OutputState) bool { return true }, nil, nil, nil); accepted {
 		t.Fatal("second consumer displaced current owner")
 	}
 	if !dev.clearFramedOutputCallbacks(firstGeneration) {
@@ -422,7 +422,7 @@ func bindAuditWriter(t *testing.T, dev *DualShock4, writer *dualShock4OutputWrit
 	generation, accepted := dev.setFramedOutputCallbacks(func(state OutputState) bool {
 		payload, err := state.MarshalBinary()
 		return err == nil && writer.EnqueueControl(StreamFrameOutputState, payload)
-	}, nil, nil)
+	}, nil, nil, nil)
 	if !accepted {
 		t.Fatal("framed writer registration rejected")
 	}
