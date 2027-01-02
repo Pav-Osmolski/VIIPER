@@ -2,8 +2,6 @@ package api_test
 
 import (
 	"context"
-	"encoding/binary"
-	"hash/crc32"
 	"log/slog"
 	"testing"
 	"time"
@@ -117,18 +115,7 @@ func writeDS4MicrophoneFrames(t *testing.T, stream *viiperclient.DeviceStream,
 }
 
 func makeDS4StreamFrame(sequence uint32, payload []byte) []byte {
-	const headerSize = 16
-	header := make([]byte, headerSize)
-	copy(header[0:4], []byte{'V', 'P', 'C', 'M'})
-	header[4] = dualshock4.StreamFrameVersionV3
-	header[5] = dualshock4.StreamFrameMicrophonePCM
-	binary.LittleEndian.PutUint16(header[6:8], uint16(len(payload)))
-	binary.LittleEndian.PutUint32(header[8:12], sequence)
-	hash := crc32.NewIEEE()
-	_, _ = hash.Write(header[4:12])
-	_, _ = hash.Write(payload)
-	binary.LittleEndian.PutUint32(header[12:16], hash.Sum32())
-	return append(header, payload...)
+	return loadStreamFrame(dualshock4.StreamFrameVersionV3, dualshock4.StreamFrameMicrophonePCM, sequence, payload)
 }
 
 func TestAPIServer_DeviceStreamCloseFirstReconnectPreservesDualSenseMicrophoneQueue(t *testing.T) {
@@ -216,16 +203,5 @@ func writeDualSenseMicrophoneFrames(t *testing.T,
 }
 
 func makeDualSenseStreamFrame(sequence uint32, payload []byte) []byte {
-	const headerSize = 16
-	header := make([]byte, headerSize)
-	copy(header[0:4], []byte{'V', 'P', 'C', 'M'})
-	header[4] = dualsense.StreamFrameVersionV5
-	header[5] = dualsense.StreamFrameMicrophonePCM
-	binary.LittleEndian.PutUint16(header[6:8], uint16(len(payload)))
-	binary.LittleEndian.PutUint32(header[8:12], sequence)
-	hash := crc32.NewIEEE()
-	_, _ = hash.Write(header[4:12])
-	_, _ = hash.Write(payload)
-	binary.LittleEndian.PutUint32(header[12:16], hash.Sum32())
-	return append(header, payload...)
+	return loadStreamFrame(dualsense.StreamFrameVersionV5, dualsense.StreamFrameMicrophonePCM, sequence, payload)
 }
