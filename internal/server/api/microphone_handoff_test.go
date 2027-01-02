@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 
 	"github.com/Alia5/VIIPER/device/dualsense"
 	"github.com/Alia5/VIIPER/device/dualshock4"
+	"github.com/Alia5/VIIPER/device/xbox360"
 	"github.com/Alia5/VIIPER/internal/log"
 	"github.com/Alia5/VIIPER/internal/server/api"
 	"github.com/Alia5/VIIPER/internal/server/api/handler"
@@ -65,6 +67,78 @@ func requireCaptureMarker(t *testing.T, d captureDevice, marker byte) {
 	require.Equal(t, bytes.Repeat([]byte{marker}, len(packet)), packet)
 }
 
+// Combined devices carry input and audio on the same stream. With a separate
+// audio device, keep the Xbox controller connected across audio handoff.
+func captureInputProbe(t *testing.T, client *viiperclient.Client, bus *virtualbus.VirtualBus,
+	alias string, d captureDevice) func(*viiperclient.DeviceStream, uint32, bool) {
+	t.Helper()
+	if strings.Contains(alias, "audioonly") {
+		stream, _, err := client.AddDeviceAndConnect(t.Context(), bus.BusID(), "xbox360", nil)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = stream.Close() })
+		require.NoError(t, stream.SetWriteDeadline(time.Now().Add(6*time.Second)))
+		var pad *xbox360.Xbox360
+		for _, dev := range bus.Devices() {
+			if x, ok := dev.(*xbox360.Xbox360); ok {
+				pad = x
+			}
+		}
+		require.NotNil(t, pad)
+		return func(_ *viiperclient.DeviceStream, _ uint32, pressed bool) {
+			t.Helper()
+			var input xbox360.InputState
+			if pressed {
+				input.Buttons = xbox360.ButtonA
+			}
+			require.NoError(t, stream.WriteBinary(&input))
+			var report [20]byte
+			require.Eventually(t, func() bool {
+				return pad.BuildInputReportInto(report[:]) == len(report) &&
+					binary.LittleEndian.Uint16(report[2:4]) == uint16(input.Buttons)
+			}, time.Second, time.Millisecond)
+		}
+	}
+	return func(s *viiperclient.DeviceStream, seq uint32, pressed bool) {
+		t.Helper()
+		var frame []byte
+		offset := 8
+		if _, ds4 := d.(*dualshock4.DualShock4); ds4 {
+			offset = 5
+			state := dualshock4.NewInputState()
+			if pressed {
+				state.Buttons = dualshock4.ButtonSquare
+			}
+			payload, err := state.MarshalBinary()
+			require.NoError(t, err)
+			frame = loadStreamFrame(dualshock4.StreamFrameVersionV3, dualshock4.StreamFrameInputState, seq, payload)
+		} else {
+			state := dualsense.NewInputState()
+			if pressed {
+				state.Buttons = dualsense.ButtonSquare
+			}
+			var payload [dualsense.InputStateRawSize]byte
+			require.NoError(t, state.MarshalRawInputInto(payload[:]))
+			size := dualsense.InputStateSize
+			if strings.Contains(alias, "rawinput") {
+				size = dualsense.InputStateRawSize
+			}
+			frame = loadStreamFrame(dualsense.StreamFrameVersionV5, dualsense.StreamFrameInputState, seq, payload[:size])
+		}
+		_, err := s.Write(frame)
+		require.NoError(t, err)
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		for {
+			report := d.HandleTransfer(ctx, dualsense.EndpointIn, usbip.DirIn, nil)
+			require.NoError(t, ctx.Err())
+			if len(report) > offset && (report[offset]&byte(dualsense.ButtonSquare) != 0) == pressed {
+				return
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
+}
+
 // A replacement API stream should observe the live state exactly once and
 // inherit continuous capture. Only a true capture reset may discard that PCM.
 func TestAPIServer_ActiveMicrophoneHandoff(t *testing.T) {
@@ -98,9 +172,24 @@ func TestAPIServer_ActiveMicrophoneHandoff(t *testing.T) {
 				require.NoError(t, s.SetWriteDeadline(time.Now().Add(3*time.Second)))
 				return s, readCaptureEvent(t, s, 0, 1)
 			}
+			button := captureInputProbe(t, client, bus, alias, d)
+			// Exercise both stream generations. Leave the events unread until
+			// all controller transitions have reached the IN endpoint.
+			const transitions = 16
+			burst := func(s *viiperclient.DeviceStream, generation uint64, eventBase uint32) {
+				t.Helper()
+				for seq := range uint32(transitions) {
+					active := byte(seq % 2)
+					d.SetInterfaceAltSetting(dualsense.InterfaceMicrophone, active)
+					button(s, seq, active == 0)
+				}
+				for seq := range uint32(transitions) {
+					require.Equal(t, generation, readCaptureEvent(t, s, eventBase+seq, byte(seq%2)))
+				}
+			}
 			prime := func(s *viiperclient.DeviceStream, marker byte) {
 				for seq := range uint32(6) {
-					_, err := s.Write(captureFrame(d, seq, marker))
+					_, err := s.Write(captureFrame(d, transitions+seq, marker))
 					require.NoError(t, err)
 				}
 				require.Eventually(t, func() bool {
@@ -108,6 +197,7 @@ func TestAPIServer_ActiveMicrophoneHandoff(t *testing.T) {
 				}, time.Second, time.Millisecond)
 			}
 			first, initial := connect()
+			burst(first, initial, 1)
 			prime(first, 0x22)
 			// Keep first open until the coordinator transfers ownership.
 			second, replacement := connect()
@@ -121,6 +211,7 @@ func TestAPIServer_ActiveMicrophoneHandoff(t *testing.T) {
 			requireCaptureMarker(t, d, 0)
 			d.SetInterfaceAltSetting(dualsense.InterfaceMicrophone, 1)
 			require.Equal(t, replacement, readCaptureEvent(t, second, 2, 1))
+			burst(second, replacement, 3)
 			prime(second, 0x55)
 			requireCaptureMarker(t, d, 0x55)
 		})
