@@ -968,18 +968,21 @@ func (d *DualSense) InputReportSnapshotCurrent(version uint64) bool {
 }
 
 func (d *DualSense) QueueMicrophonePCMFrame(frame []byte) {
+	d.queueMicrophonePCMFrame(frame, d.microphoneBuffer.Generation())
+}
+
+func (d *DualSense) queueMicrophonePCMFrame(frame []byte, generation uint64) {
 	if len(frame) != USBMicrophoneClientFrameSize {
 		return
 	}
 
 	d.microphoneMu.Lock()
-	if !d.microphoneInterfaceActive {
-		d.microphoneMu.Unlock()
+	defer d.microphoneMu.Unlock()
+	if !d.microphoneInterfaceActive || generation != d.microphoneBuffer.Generation() {
 		return
 	}
 
 	d.microphoneBuffer.QueueFrame(frame)
-	d.microphoneMu.Unlock()
 
 	select {
 	case d.microphoneSignal <- struct{}{}:

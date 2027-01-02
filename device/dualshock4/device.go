@@ -438,18 +438,21 @@ func (d *DualShock4) HandleTransfer(ctx context.Context, ep uint32, dir uint32, 
 }
 
 func (d *DualShock4) QueueMicrophonePCMFrame(frame []byte) {
+	d.queueMicrophonePCMFrame(frame, d.microphoneBuffer.Generation())
+}
+
+func (d *DualShock4) queueMicrophonePCMFrame(frame []byte, generation uint64) {
 	if len(frame) != USBMicrophoneClientFrameSize {
 		return
 	}
 
 	d.mtx.Lock()
-	if !d.microphoneInterfaceActive {
-		d.mtx.Unlock()
+	defer d.mtx.Unlock()
+	if !d.microphoneInterfaceActive || generation != d.microphoneBuffer.Generation() {
 		return
 	}
 
 	d.microphoneBuffer.QueueFrame(frame)
-	d.mtx.Unlock()
 
 	select {
 	case d.microphoneSignal <- struct{}{}:

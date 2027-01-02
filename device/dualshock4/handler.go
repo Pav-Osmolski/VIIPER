@@ -692,7 +692,8 @@ func readDualShock4InputStream(conn net.Conn, ds4 *DualShock4,
 	var expectedSequence uint32
 	sequenceInitialized := false
 	for {
-		if _, err := io.ReadFull(conn, header); err != nil {
+		captureGeneration, err := ds4.microphoneBuffer.ReadFrameHeader(conn, header)
+		if err != nil {
 			if err == io.EOF {
 				logger.Info("client disconnected")
 				return nil
@@ -759,7 +760,7 @@ func readDualShock4InputStream(conn net.Conn, ds4 *DualShock4,
 			}
 			publish(&state)
 		case StreamFrameMicrophonePCM:
-			ds4.QueueMicrophonePCMFrame(microphonePCM)
+			ds4.queueMicrophonePCMFrame(microphonePCM, captureGeneration)
 		}
 	}
 }
