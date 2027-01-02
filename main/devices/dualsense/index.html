@@ -1459,6 +1459,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#local-feedback-timing-and-playback-history" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Local feedback timing and playback history
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#dualsense-edge-configuration-boundary" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1928,6 +1939,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#local-feedback-timing-and-playback-history" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Local feedback timing and playback history
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#dualsense-edge-configuration-boundary" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2320,6 +2342,22 @@ latest-state merging, gain changes or added audio buffering are introduced here.
 <p>The combined carrier keeps state and media on one presentation clock. The
 physical-controller bridge supplies the encoded speaker lane and forwards it
 using its V5 transport.</p>
+<h3 id="local-feedback-timing-and-playback-history">Local feedback timing and playback history</h3>
+<p>Starting with VIIPER 0.1.26, a V5 client on the same Windows PC can request
+feedback timing over loopback. With <code>media-qpc-v1</code>, timed frames <code>0x86</code>
+(audio and haptics) and <code>0x87</code> (real-time haptics) include the queue and
+write timestamps in microseconds on the host's performance counter clock.
+<code>media-qpc-io-v1</code> also reports the previous timed write.
+<code>media-qpc-mixed-v1</code> adds a summary of intervening control writes.
+Clients that omit the request keep the original frame formats.</p>
+<p>A client can request playback history with <code>playbackDiagnostics</code> when it
+creates the device. VIIPER records USB interface transitions separately
+from resets, repeated selections and disconnects. It preserves the first
+burst of rapid playback restarts even as newer events enter the history.
+DS4Windows can compare this history with Windows audio sessions to identify
+a game that still has the physical controller open. These timestamps end
+at the PC. Measuring when a controller actually vibrates requires a
+separate observation at the controller.</p>
 <h3 id="dualsense-edge-configuration-boundary">DualSense Edge configuration boundary</h3>
 <p>Edge USB output <code>0x02</code> has 64 bytes including its report ID. Ordinary effects
 use the same 48-byte prefix as DualSense, but the remaining bytes are <strong>not

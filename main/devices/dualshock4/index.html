@@ -1358,6 +1358,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#duplex-audio-streams" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Duplex audio streams
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#client-library-support" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1910,6 +1921,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#duplex-audio-streams" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Duplex audio streams
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#client-library-support" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2083,10 +2105,52 @@ the native DualShock 4 USB speaker and microphone interfaces.</p>
 <div class="tabbed-content">
 <div class="tabbed-block">
 <p>Use <code>dualshock4</code> as the device type when adding a device via the API or client libraries.</p>
-<p>Use <code>dualshock4micv2</code> when the feeder also supplies microphone input. This
-variant keeps the 31-byte controller state and 320-byte, 16 kHz mono PCM
-microphone frames in separate CRC-protected framed packets. The legacy
-<code>dualshock4</code> stream remains unchanged for existing clients.</p>
+<h2 id="duplex-audio-streams">Duplex audio streams</h2>
+<p>For audio use one of the V3 device types below. Each frame has a 16-byte
+<code>VPCM</code> header, version 3, a sequence number and CRC-32. Controller input
+(<code>0x01</code>, 31 bytes) and microphone PCM (<code>0x02</code>, 320 bytes, 16 kHz mono)
+travel to VIIPER. Controller feedback (<code>0x81</code>, 7 bytes) and speaker PCM
+(<code>0x82</code>, 32 kHz stereo) travel to the client.</p>
+<table>
+<thead>
+<tr>
+<th>Device type</th>
+<th>USB interfaces</th>
+<th>Microphone events</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>dualshock4audioduplexv3events</code></td>
+<td>HID and audio</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td><code>dualshock4audioonlyduplexv3events</code></td>
+<td>Audio only</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td><code>dualshock4audioduplexv3</code></td>
+<td>HID and audio</td>
+<td>No</td>
+</tr>
+<tr>
+<td><code>dualshock4audioonlyduplexv3</code></td>
+<td>Audio only</td>
+<td>No</td>
+</tr>
+</tbody>
+</table>
+<p>The event variants send <code>0x85</code> on each stream attachment and when Windows
+opens or closes microphone capture. The payload is one active byte (<code>0</code> or
+<code>1</code>) followed by the little-endian 64-bit stream generation, which stays
+constant until reconnect. Events share the output sequence with feedback
+and speaker audio. If a blocked connection exhausts the event queue, the
+last pending event tracks the latest state.</p>
+<p>Clients can check for these exact aliases in the device registry before
+adding a device. Older V3 clients can still query <code>microphone-interface</code>.
+The raw <code>dualshock4</code> stream is unchanged.</p>
 <h2 id="client-library-support">Client Library Support</h2>
 <p>The wire protocol is abstracted by client libraries.
 The <strong>Go client</strong> includes built-in types (<code>/device/dualshock4</code>),
@@ -2243,12 +2307,12 @@ to avoid float serialization differences across client languages.</p>
 <li><code>AccelCountsPerMS2 = 8192 / 9.81</code> (approximately 835.07)</li>
 </ul>
 <p>Gyro (degrees/second):</p>
-<div class="highlight"><pre><span></span><code>raw_gyro = round(gyro_dps * GyroCountsPerDps)
-gyro_dps = raw_gyro / GyroCountsPerDps
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>raw_gyro = round(gyro_dps * GyroCountsPerDps)
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>gyro_dps = raw_gyro / GyroCountsPerDps
 </code></pre></div>
 <p>Accelerometer (m/s2):</p>
-<div class="highlight"><pre><span></span><code>raw_accel = round(accel_ms2 * AccelCountsPerMS2)
-accel_ms2 = raw_accel / AccelCountsPerMS2
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>raw_accel = round(accel_ms2 * AccelCountsPerMS2)
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>accel_ms2 = raw_accel / AccelCountsPerMS2
 </code></pre></div>
 <p>With the default scales:</p>
 <ul>
